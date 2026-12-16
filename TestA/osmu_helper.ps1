@@ -1,4 +1,5 @@
-﻿# osmu_helper.ps1  (v2.4 · 배너 자동화 도우미)
+﻿# osmu_helper.ps1  (v2.6 · 배너 자동화 도우미)
+# v2.6: 대시보드 [파일 넣기]로 고른 PSD를 받아 대표 PSD 폴더에 저장 (/upload)
 # v2.4: 대표 PSD 폴더를 osmu_config.txt 의 psd_dir= 로 따로 지정 (예: 구글 드라이브 폴더). 결과(variations/psd·export·preview)도 그 폴더에 생김
 #       비워 두면 예전처럼 TestA 폴더. 진행 상황·기록·작업 파일은 계속 TestA 에 둠
 # v2.2: -Quiet (창 없이 실행, 이미 켜져 있으면 조용히 끝남, 기록은 variations\osmu_helper_log.txt), 웹에서 끄기(/quit)
@@ -13,7 +14,7 @@ param([int]$Port = 47615, [switch]$NoDownloads, [switch]$Quiet)
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$VERSION = '2.4'
+$VERSION = '2.6'
 
 # 대표 PSD 폴더: osmu_config.txt 의 psd_dir= (없거나 비면 TestA). %USERPROFILE% 같은 환경 변수, TestA 기준 상대 경로도 돼요.
 # psd_dir 를 여러 줄 쓰면 이 PC에 실제로 있는 첫 폴더를 써요 (PC마다 경로가 다를 때). 하나도 없으면 첫 줄 경로로 알려 줘요.
@@ -40,7 +41,7 @@ if ($cands.Count) {
 function Pdir-Ok { Test-Path -LiteralPath $pdir -PathType Container }
 $rdir = [IO.Path]::Combine($pdir, 'variations')   # 결과 폴더 (resize_from_pc 가 PSD 옆에 만듦)
 
-$ALLOWED = @('https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com')
+$ALLOWED = @('https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com', 'http://localhost:5050', 'http://127.0.0.1:5050')   # 5050: 웹에 올리기 전 로컬 미리보기
 if ($env:OSMU_EXTRA_ORIGIN) { $ALLOWED += ($env:OSMU_EXTRA_ORIGIN -split ',') }
 $HOSTS = @("localhost:$Port", "127.0.0.1:$Port")
 
@@ -161,7 +162,15 @@ function Read-Request($client) {
   $parts = $lines[0] -split ' '
   $req = @{ method = $parts[0]; target = $parts[1]; headers = @{}; body = $null; stream = $s }
   for ($i = 1; $i -lt $lines.Length; $i++) { $k = $lines[$i].IndexOf(':'); if ($k -gt 0) { $req.headers[$lines[$i].Substring(0, $k).Trim().ToLower()] = $lines[$i].Substring($k + 1).Trim() } }
-  $len = 0; if ($req.headers['content-length']) { $len = [int]$req.headers['content-length'] }
+  $len = [int64]0; if ($req.headers['content-length']) { $len = [int64]$req.headers['content-length'] }
+  if ($req.method -eq 'POST' -and $req.target -like '/upload*') {
+    # PSD 받기: 큰 파일이라 여기서 다 읽지 않고, 이미 받은 앞부분만 넘기고 Save-Upload 가 이어서 파일로 씀
+    $have = $all.Length - ($hdrEnd + 4)
+    $pre = New-Object byte[] ([Math]::Max(0, $have))
+    if ($have -gt 0) { [Array]::Copy($all, $hdrEnd + 4, $pre, 0, $have) }
+    $req.upload = $true; $req.len = $len; $req.pre = $pre
+    return $req
+  }
   if ($len -gt 2MB) { $req.tooBig = $true; return $req }
   $have = $all.Length - ($hdrEnd + 4)
   $body = New-Object IO.MemoryStream
@@ -202,6 +211,53 @@ function Psd-ListJson {
   }
   return '[' + ($items -join ',') + ']'
 }
+function Safe-PsdName($n) {
+  $n = [IO.Path]::GetFileName(([string]$n).Replace('/', '\'))
+  $n = ($n -replace '[\x00-\x1f\\/:*?"<>|]', '_').Trim().TrimStart('.')
+  if (-not $n -or $n.Length -gt 150 -or $n -notmatch '\.psd$') { return $null }
+  return $n
+}
+function Save-Upload($req, $query, $origin) {
+  # 대시보드 [파일 넣기]: 고른 PSD를 그대로 받아 대표 PSD 폴더에 저장 (같은 이름이면 새 파일로 바꿈)
+  $s = $req.stream
+  $name = $null
+  foreach ($kv in ($query -split '&')) { if ($kv.StartsWith('name=')) { $name = [Uri]::UnescapeDataString($kv.Substring(5).Replace('+', ' ')) } }
+  $name = Safe-PsdName $name
+  if (-not $name) { SendJson $s 400 '{"ok":false,"why":"bad name"}' $origin; return }
+  if ($req.len -le 0 -or $req.len -gt 4GB) { SendJson $s 413 '{"ok":false,"why":"too big"}' $origin; return }
+  if (-not (Pdir-Ok)) { SendJson $s 200 '{"ok":false,"why":"nodir"}' $origin; return }
+  $tmp = [IO.Path]::Combine($pdir, '.osmu_upload_' + (Now-Ms) + '.tmp')
+  $dst = [IO.Path]::Combine($pdir, $name)
+  [int64]$got = 0
+  try {
+    $s.ReadTimeout = 30000
+    $fs = [IO.File]::Create($tmp)
+    try {
+      if ($req.pre.Length) { $fs.Write($req.pre, 0, $req.pre.Length); $got = $req.pre.Length }
+      $buf = New-Object byte[] 1048576
+      while ($got -lt $req.len) {
+        $want = [int][Math]::Min([int64]$buf.Length, [int64]($req.len - $got))
+        $n = $s.Read($buf, 0, $want); if ($n -le 0) { break }
+        $fs.Write($buf, 0, $n); $got += $n
+      }
+    } finally { $fs.Close() }
+    $z = if ($got -eq $req.len) { Psd-Size $tmp } else { $null }
+    if (-not $z) {
+      Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+      $why = if ($got -lt $req.len) { 'incomplete' } else { 'not psd' }
+      SendJson $s 400 ('{"ok":false,"why":"' + $why + '"}') $origin; return
+    }
+    if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }
+    [IO.File]::Move($tmp, $dst)
+  } catch {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    Say "  PSD 저장 실패: $name ($_)"
+    SendJson $s 500 '{"ok":false,"why":"save"}' $origin; return
+  }
+  $mb = [Math]::Round($req.len / 1MB, 1)
+  Say ("PSD 받음: {0} ({1}x{2}, {3}MB) → {4}" -f $name, $z.w, $z.h, $mb, $pdir)
+  SendJson $s 200 ('{"ok":true,"name":' + (ConvertTo-Json ([string]$name) -Compress) + ',"w":' + $z.w + ',"h":' + $z.h + ',"mb":' + $mb + '}') $origin
+}
 function Text-Of($fp) {
   if (-not (Test-Path -LiteralPath $fp)) { return $null }
   try { return ([IO.File]::ReadAllText($fp, $utf8)).TrimStart([char]0xFEFF) } catch { return $null }
@@ -220,6 +276,7 @@ function Handle($req) {
   }
   if ($path -eq '/ping') { SendJson $s 200 ('{"ok":true,"app":"osmu-helper","v":"' + $VERSION + '","originOk":' + ([string][bool]$okOrigin).ToLower() + '}') $(if ($okOrigin) { $origin } else { $null }); return }
   if (-not $okOrigin) { SendJson $s 403 '{"ok":false,"why":"origin"}' $null; Say "  허용하지 않은 곳에서 온 요청을 막았어요: $origin"; return }
+  if ($req.upload) { if ($path -eq '/upload') { Save-Upload $req $query $origin } else { SendJson $s 404 '{"ok":false,"why":"no such path"}' $origin }; return }
   if ($req.tooBig) { SendJson $s 413 '{"ok":false,"why":"too big"}' $origin; return }
 
   if ($req.method -eq 'GET' -and $path -eq '/status') {

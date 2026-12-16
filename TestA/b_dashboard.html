@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>배너 사이즈 자동 만들기 v2.3</title>
+<title>배너 사이즈 자동 만들기 v2.6</title>
 <meta name="claude:search" content="필요한 배너 사이즈를 적으면 비율 그룹별로 대표 배너를 추천하고, 배너마다 어떤 대표에서 만들지 고른 뒤 Photoshop 스크립트 1단계 미리보기를 카드에서 확인해 OK한 것만 2단계로 최종 PSD·JPG를 만드는 6단계 작업 대시보드. 흰 바탕에 주황 강조색, 채널 비율대로 그린 카드 그리드.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css">
 <style>
@@ -185,7 +185,7 @@ button.pri2{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,
 .psdrow{background:var(--soft)}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head><body>
-<div class="topbar"><div class="tbin"><span class="logo">▣</span><b>배너 사이즈 자동 만들기</b><span class="ver">v2.3</span><span class="grow"></span><span class="minis" id="mini"></span></div></div>
+<div class="topbar"><div class="tbin"><span class="logo">▣</span><b>배너 사이즈 자동 만들기</b><span class="ver">v2.6</span><span class="grow"></span><span class="minis" id="mini"></span></div></div>
 <header class="hero"><div class="in">
   <p class="eyebrow">ONE DESIGN, MANY SIZES</p>
   <div class="herorow"><div><h1>대표 배너를 넣고, 미리 보고, 골라서 저장해요.</h1><p class="sub">대표 배너로 채널별 미리보기를 만들고, OK한 사이즈만 최종 파일로 저장해요.</p></div></div>
@@ -214,9 +214,9 @@ button.pri2{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,
 
   <section class="panel" id="s3">
     <div class="ph2"><h2>대표 PSD</h2></div>
-    <p class="sm">대표 사이즈 그대로(<b>픽셀까지 똑같이</b>) 디자인한 PSD를 TestA 폴더에 넣어요. 파일 이름은 자유예요.</p>
+    <p class="sm">대표 사이즈 그대로(<b>픽셀까지 똑같이</b>) 디자인한 PSD를 <b>[파일 넣기]</b>로 골라요. 어느 폴더에 있든 괜찮고, 여러 개를 한 번에 골라도 돼요. 크기를 보고 어느 대표인지 알아서 맞춰요.</p>
     <div id="psdlist"></div>
-    <div class="row"><button id="opendir">TestA 폴더 열기</button><button id="psdre">다시 확인</button></div>
+    <div class="row"><button id="psdadd" class="pri">파일 넣기</button><input type="file" id="psdfile" accept=".psd" multiple hidden><button id="psdre">다시 확인</button></div>
     <p class="msg" id="m3p"></p>
   </section>
 
@@ -272,7 +272,7 @@ button.pri2{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,
   <section class="panel" id="s7">
     <div class="ph2"><h2>결과 받기</h2></div>
     <div class="runs">
-      <div><p class="sm">최종 파일은 TestA 안의 <code>variations</code> 폴더에 생겨요. <b>export</b>의 JPG를 채널에 올리고, 손볼 게 있으면 <b>psd</b> 폴더의 PSD를 열어요.</p>
+      <div><p class="sm">최종 파일은 대표 PSD 폴더 안의 <code>variations</code> 폴더에 생겨요. <b>export</b>의 JPG를 채널에 올리고, 손볼 게 있으면 <b>psd</b> 폴더의 PSD를 열어요.</p>
         <div class="row"><button class="pri" id="openexp">결과 JPG 폴더 열기</button><button id="openpsd">결과 PSD 폴더 열기</button></div>
         <p class="msg" id="m7r"></p><div id="finfiles"></div></div>
       <div><div class="mrow"><b>작업 리포트 <span class="sm" id="repmeta"></span></b><div class="vt"><button id="rpf" class="on">2단계</button><button id="rpp">1단계</button></div></div><pre id="report" class="rep2">아직 리포트가 없어요.</pre></div>
@@ -373,7 +373,7 @@ function head(){const p=P(),g0=stages(p),M=[[0,1],[2],[3],[4],[5],[6]],g={d:M.ma
   const T=['기획전·사이즈','대표 PSD 넣기','1단계 미리보기','검수 (OK)','2단계 최종','결과 받기'],A=['s1','s3','s4','s5','s6','s7'];
   $('pipe').innerHTML=T.map((t,i)=>`<a href="#${A[i]}" class="st ${g.d[i]?'done':i===g.cur?'cur':''}"><b>${i+1}. ${t}</b>${esc(g.sub[i])}</a>`).join('');
   const H=[g0.d[0]?'대표 묶음을 확인해 주세요. 대표만 직접 디자인하면 돼요.':'기획전 이름(영문)과 필요한 채널 사이즈를 적어 주세요.',
-    WEB&&!BOK?'위쪽 도우미 연결부터 확인해 주세요. 연결되면 TestA 폴더의 대표 PSD를 자동으로 확인해요.':'대표 사이즈 그대로 디자인한 PSD를 TestA 폴더에 넣어 주세요.',
+    WEB&&!BOK?'위쪽 도우미 연결부터 확인해 주세요. 연결되면 [파일 넣기]로 대표 PSD를 넣을 수 있어요.':'대표 사이즈 그대로 디자인한 PSD를 [파일 넣기]로 넣어 주세요.',
     '1단계 실행을 눌러 미리보기를 만들어 주세요.','미리보기를 보고 OK를 눌러 주세요.','2단계 실행을 눌러 최종 JPG·PSD를 만들어 주세요.','결과 JPG 폴더를 열어 파일을 받아 가세요.'];
   $('next').innerHTML=g.cur<0?'<b>모두 끝났어요.</b> 다음 기획전은 위쪽 <b>+ 새 기획전 시작</b>을 눌러요.':`<b>지금 할 일 (${g.cur+1}. ${T[g.cur]}):</b> ${H[g.cur]} <a href="#${A[g.cur]}">바로 가기 ↓</a>`}
 function rows(){const p=P();$('rows').innerHTML=p.chs.map((c,i)=>{const ok=c.w>0&&c.h>0;return `<tr data-i="${i}">
@@ -404,7 +404,7 @@ function cards(){const p=P(),R=reps(p),r=rt(),v=valid(p),kids=v.filter(c=>!c.rep
     if(c.rep){const kidsOf=kids.filter(k=>repOf(p,k)===c);
       const pf=psdFor(c);
       body=`<div class="sm"><span class="tag">대표</span> 서리님이 직접 디자인 · 검수 필요 없음</div><div class="sm">${kidsOf.length?`이 대표로 만드는 배너 ${kidsOf.length}종: ${kidsOf.map(k=>esc(k.id)).join(', ')}`:'같은 묶음에 다른 사이즈가 없어서 이 대표로 만드는 배너는 없어요.'}</div>
-      <div class="sm">${PSDS?(pf?`PSD: ${esc(pf.name)}`:'<span class="warn">TestA에 이 크기 PSD가 아직 없어요 (대표 PSD 칸)</span>'):''}${repOutOn(p)?' · 2단계에서 대표도 최종 저장':''}</div>
+      <div class="sm">${PSDS?(pf?`PSD: ${esc(pf.name)}`:'<span class="warn">이 크기 PSD가 아직 없어요 (대표 PSD 칸 [파일 넣기])</span>'):''}${repOutOn(p)?' · 2단계에서 대표도 최종 저장':''}</div>
       <div class="mrow" style="margin-top:auto"><button class="sb" data-up="${esc(c.id)}">${c.img?'디자인 이미지 바꾸기':'디자인 이미지 올리기 (선택)'}</button></div>`}
     else{
       body=`<label class="sm" style="margin:2px 0 0" for="to-${esc(c.id)}">만들 대표</label><select id="to-${esc(c.id)}" data-to="${esc(c.id)}">${R.map(x=>{const dd=rd(c,x);return `<option value="${esc(x.id)}" ${x===rp?'selected':''}>${esc(x.id)} ${x.w}×${x.h} · 차이 ${pct(dd)}%${dd>WARN?' ⚠':''}</option>`}).join('')}</select>
@@ -438,15 +438,15 @@ function runlist(){const p=P(),R=reps(p),ro=repOutOn(p);
   renderPsd();finFiles();
   $('ver').textContent=`스크립트 v${VER} · 오류 창이 뜨면 문구를 그대로 대화에 붙여 보내 주세요.`}
 function renderPsd(){const p=P(),R=reps(p);let h;
-  if(!PSDS){h=`<p class="sm">${!WEB?'웹 주소(osmu-banner.web.app)에서 열면 TestA 폴더의 PSD를 자동으로 확인해요. 지금은 직접 확인해 주세요.':PSDOLD?'지금 켜진 도우미가 v2.0이라 PSD를 확인할 수 없어요. 도우미를 v2.1로 바꾸면 여기서 바로 보여요.':'도우미에 연결되면 TestA 폴더의 PSD를 자동으로 확인해요.'}</p>`+
+  if(!PSDS){h=`<p class="sm">${!WEB?'웹 주소(osmu-banner.web.app)에서 열면 [파일 넣기]로 PSD를 넣고 자동으로 확인해요. 지금은 직접 확인해 주세요.':PSDOLD?'지금 켜진 도우미가 v2.0이라 PSD를 확인할 수 없어요. 도우미를 v2.1로 바꾸면 여기서 바로 보여요.':'도우미에 연결되면 [파일 넣기]로 PSD를 넣을 수 있어요.'}</p>`+
     R.map(r=>`<div class="psdrow"><b>${esc(r.id)}</b><span class="mono">${r.w} × ${r.h} px</span></div>`).join('')}
   else{const used=new Set();
     h=R.map(r=>{const f=psdFor(r),m=psdMany(r);if(f)PSDS.forEach(x=>{if(x.w===f.w&&x.h===f.h)used.add(x.name)});
       return `<div class="psdrow ${f?'ok':'no'}"><b>${esc(r.id)} <span class="mono sm" style="display:inline">${r.w} × ${r.h} px</span></b><span class="pill ${f?'s-ok':'s-check'}">${f?'찾음':'아직 없음'}</span>
-        <span class="sm">${f?`${esc(f.name)} · ${md(f.ms)} 저장 · ${f.mb}MB${m>1?` · 같은 크기 PSD ${m}개 중 가장 최근 것`:''}${p.created&&f.ms<p.created?'<br><span class="warn">이 기획전을 만들기 전에 저장된 PSD예요. 지난 기획전 디자인이면 새 PSD로 바꿔 넣어 주세요.</span>':''}`:`이 크기(${r.w}×${r.h})로 저장한 PSD를 TestA에 넣어 주세요.${need(p,r).length?'':' (이 대표는 만들 배너가 없어서 1단계에는 없어도 돼요. 2단계에서 대표도 저장하려면 필요해요.)'}`}</span></div>`}).join('');
+        <span class="sm">${f?`${esc(f.name)} · ${md(f.ms)} 저장 · ${f.mb}MB${m>1?` · 같은 크기 PSD ${m}개 중 가장 최근 것`:''}${p.created&&f.ms<p.created?'<br><span class="warn">이 기획전을 만들기 전에 저장된 PSD예요. 지난 기획전 디자인이면 새 PSD로 바꿔 넣어 주세요.</span>':''}`:`이 크기(${r.w}×${r.h})로 저장한 PSD를 [파일 넣기]로 넣어 주세요.${need(p,r).length?'':' (이 대표는 만들 배너가 없어서 1단계에는 없어도 돼요. 2단계에서 대표도 저장하려면 필요해요.)'}`}</span></div>`}).join('');
     const other=PSDS.filter(x=>!used.has(x.name));
-    if(other.length)h+=`<p class="sm" style="margin-top:10px">TestA에 있지만 이번 대표 크기와 안 맞는 PSD: ${other.map(x=>`${esc(x.name)} (${x.w}×${x.h})`).join(', ')}. 크기가 1px만 달라도 못 찾아요.</p>`;
-    if(!PSDS.length)h+='<p class="sm" style="margin-top:10px">TestA 폴더에 PSD가 하나도 없어요.</p>'}
+    if(other.length)h+=`<p class="sm" style="margin-top:10px">대표 PSD 폴더에 있지만 이번 대표 크기와 안 맞는 PSD: ${other.map(x=>`${esc(x.name)} (${x.w}×${x.h})`).join(', ')}. 크기가 1px만 달라도 못 찾아요.</p>`;
+    if(!PSDS.length)h+='<p class="sm" style="margin-top:10px">아직 넣은 PSD가 없어요. [파일 넣기]를 눌러 주세요.</p>'}
   $('psdlist').innerHTML=h}
 function finFiles(){const p=P(),v=valid(p),done=v.filter(c=>status(p,c)==='done');
   $('finfiles').innerHTML=done.length?`<p class="sm" style="margin-top:10px">이 기획전 최종 파일 ${done.length}종 (export 폴더)</p><ul class="ff">${done.map(c=>`<li>✓ ${esc(prefix(p)+'_'+safe(c.id)+'_'+c.w+'x'+c.h)}.jpg</li>`).join('')}</ul>`:'<p class="sm" style="margin-top:10px">아직 최종 파일이 없어요. 2단계를 먼저 돌려 주세요.</p>'}
@@ -516,7 +516,7 @@ $('plan').onclick=async()=>{const p=P();delete p.fresh;if(!/^[A-Za-z0-9_-]+$/.te
   const R=reps(p),lines=[];R.forEach(r=>need(p,r).forEach(c=>lines.push(`${c.id} ${c.w}x${c.h} @${K(r)}`)));
   if(!lines.length){say('m4','대표로 만들 배너가 없어요. 대표 말고 다른 사이즈도 있는지 확인해 주세요.',1);return}
   const miss=R.filter(r=>need(p,r).length&&PSDS&&!psdFor(r));
-  if(miss.length){say('m4',`${miss.map(r=>`${r.id} ${r.w}×${r.h}`).join(', ')} 대표 PSD가 TestA에 없어요. 왼쪽 대표 PSD 칸을 확인해 주세요.`,1);return}
+  if(miss.length){say('m4',`${miss.map(r=>`${r.id} ${r.w}×${r.h}`).join(', ')} 대표 PSD가 아직 없어요. 왼쪽 대표 PSD 칸에서 [파일 넣기]로 넣어 주세요.`,1);return}
   const txt=`#prefix ${prefix(p)}\n# ${now()} 대시보드 작업 계획 (채널 가로x세로 @대표가로x대표세로)\n`+lines.join('\n')+'\n',fn=`osmu_plan_${prefix(p)}.txt`;
   const ok=await saveFile(fn,txt);await copy(lines.join('\n'));
   const who=R.filter(r=>need(p,r).length).map(r=>`${r.id}(${need(p,r).length}종)`).join(', ');
@@ -527,7 +527,7 @@ $('go').onclick=async()=>{const p=P(),R=reps(p),lines=[],ro=repOutOn(p);let n=0,
   if(!n&&kidsN){say('m6','OK한 배너가 없어요. 위에서 미리보기를 보고 OK를 눌러 주세요.',1);return}
   if(!lines.length){say('m6','만들 게 없어요. 대표도 저장하려면 위 체크를 켜 주세요.',1);return}
   const miss=R.filter(r=>lines.some(l=>l.endsWith('@'+K(r)))&&PSDS&&!psdFor(r));
-  if(miss.length){say('m6',`${miss.map(r=>`${r.id} ${r.w}×${r.h}`).join(', ')} 대표 PSD가 TestA에 없어요. 왼쪽 대표 PSD 칸을 확인해 주세요.`,1);return}
+  if(miss.length){say('m6',`${miss.map(r=>`${r.id} ${r.w}×${r.h}`).join(', ')} 대표 PSD가 아직 없어요. 왼쪽 대표 PSD 칸에서 [파일 넣기]로 넣어 주세요.`,1);return}
   p.got=false;
   const left=valid(p).filter(c=>!c.rep&&!['ok','done'].includes(status(p,c))).map(c=>c.id),fn=`osmu_confirm_${prefix(p)}.txt`;
   const ok=await saveFile(fn,`#prefix ${prefix(p)}\n# ${now()} 대시보드 2단계 OK 목록 (채널 가로x세로 @대표가로x대표세로)\n`+lines.join('\n')+'\n');
@@ -579,7 +579,7 @@ const helperOn=()=>!!(HELP&&Date.now()-HELP.t<15000);
 function peek(name,key,cb){if(location.protocol!=='file:')return;const sc=document.createElement('script');sc.src='variations/'+name+'?t='+Date.now();
   sc.onload=()=>{sc.remove();cb(window[key]||null)};sc.onerror=()=>{sc.remove();cb(null)};document.head.appendChild(sc)}
 function renderConn(){const c=$('conn');let h,on=false;
-  if(WEB){if(BOK&&HELP){on=true;h=`<span class="dot"></span><span class="grow"><b>PC 도우미 연결됨</b> <span class="sm" style="display:inline">v${esc(HELP.v)}${HELP.quiet?' · 창 없이 실행 중':''}${HELP.photoshop===false?' · <span class="warn">포토샵 실행 파일을 못 찾았어요</span>':''}${HELP.queue?` · 대기 ${HELP.queue}개`:''}</span>${HELP.folder?`<span class="sm">작업 폴더(TestA): ${esc(HELP.folder)}</span>`:''}${PSDOLD?'<span class="sm warn">도우미가 예전 버전이에요. v2.1로 바꾸면 PSD 확인·폴더 열기·리포트 보기를 쓸 수 있어요.</span>':''}${BTEST?`<span class="sm">${esc(BTEST)}</span>`:''}</span><button type="button" class="bquit">도우미 끄기</button><button type="button" class="btest">연결 테스트</button>`}
+  if(WEB){if(BOK&&HELP){on=true;h=`<span class="dot"></span><span class="grow"><b>PC 도우미 연결됨</b> <span class="sm" style="display:inline">v${esc(HELP.v)}${HELP.quiet?' · 창 없이 실행 중':''}${HELP.photoshop===false?' · <span class="warn">포토샵 실행 파일을 못 찾았어요</span>':''}${HELP.queue?` · 대기 ${HELP.queue}개`:''}</span>${HELP.folder?`<span class="sm">대표 PSD 폴더: ${esc(HELP.folder)}</span>`:''}${PSDOLD?'<span class="sm warn">도우미가 예전 버전이에요. v2.1로 바꾸면 PSD 확인·폴더 열기·리포트 보기를 쓸 수 있어요.</span>':''}${BTEST?`<span class="sm">${esc(BTEST)}</span>`:''}</span><button type="button" class="bquit">도우미 끄기</button><button type="button" class="btest">연결 테스트</button>`}
     else h=`<span class="dot"></span><span class="grow"><b>${STARTING?'도우미를 켜는 중…':'PC 도우미 꺼짐'}</b><span class="sm">${STARTING?'브라우저가 "osmu-helper 열기"를 물으면 <b>항상 허용</b>에 체크하고 [열기]를 눌러 주세요. 처음 한 번은 "로컬 네트워크 접근"도 [허용]을 눌러 주세요.':'오른쪽 <b>[도우미 켜기]</b>를 누르면 도우미를 화면에 안 보이게 켜고 바로 연결해요. (처음 한 번만 TestA의 <code>도우미_자동시작_설치.bat</code>를 실행해 두어야 해요.)'}</span>${BTEST?`<span class="sm"><b>결과:</b> ${esc(BTEST)}</span>`:''}</span><button type="button" class="bstart pri" ${STARTING?'disabled':''}>도우미 켜기</button><button type="button" class="btest">연결 테스트</button>`}
   else{on=helperOn();h=`<span class="dot"></span><span class="grow"><b>${on?'도우미 켜짐':'도우미 꺼짐'}</b> <span class="sm" style="display:inline">(파일로 연 대시보드)</span>${on?'':'<span class="sm">TestA의 osmu_helper_start.bat를 더블클릭해 켜 주세요.</span>'}</span>`}
   c.className='conn '+(on?'on':'off');if(c._h!==h){c._h=h;c.innerHTML=h}/* 같으면 다시 그리지 않음: 누르는 도중 버튼이 바뀌어 클릭이 사라지는 것 방지 */const mi=$('mini');mi.className='minis'+(on?' on':'');const mh=`<i></i>${on?(WEB?'도우미 연결됨 · LOCAL ONLY':'도우미 켜짐'):'도우미 꺼짐'}`;if(mi._h!==mh){mi._h=mh;mi.innerHTML=mh}}
@@ -603,14 +603,33 @@ function renderRep(){const t=REP&&(RPV==='final'?REP.final:REP.preview),ms=REP&&
   $('report').textContent=t||(WEB&&BOK&&!PSDOLD?'아직 리포트가 없어요.':'도우미 v2.1에 연결되면 여기서 바로 볼 수 있어요. 직접 보려면 TestA\\variations\\report.txt (2단계) 또는 variations\\preview\\report.txt (1단계)를 열어요.');
   $('repmeta').textContent=t&&ms?md(ms)+' 기준':''}
 $('rpf').onclick=()=>{RPV='final';RPVset=true;renderRep()};$('rpp').onclick=()=>{RPV='preview';RPVset=true;renderRep()};
-async function openDir(what,mid){const where={folder:'TestA 폴더',export:'TestA\\variations\\export',psd:'TestA\\variations\\psd'}[what];
+async function openDir(what,mid){const where={folder:'대표 PSD 폴더',export:'대표 PSD 폴더의 variations\\export',psd:'대표 PSD 폴더의 variations\\psd'}[what];
   if(!WEB||!BOK){say(mid,`도우미에 연결돼야 버튼으로 열 수 있어요. 직접 열려면 파일 탐색기에서 ${where}로 가 주세요.`,1);return false}
   try{const r=await bget('/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({what})}),j=await r.json();
     if(r.status===404){say(mid,`도우미 v2.1부터 쓸 수 있어요. 지금은 파일 탐색기에서 ${where}로 가 주세요.`,1);return false}
     if(j.ok){say(mid,`${where}를 열었어요. 작업 표시줄에서 파일 탐색기 창을 확인해 주세요.`);return true}
     say(mid,j.why==='none'?`${where}가 아직 없어요. ${what==='folder'?'':'2단계를 먼저 돌려 주세요.'}`:'폴더를 못 열었어요.',1)}catch(e){say(mid,'폴더를 못 열었어요: '+(e&&e.message||e),1)}return false}
-$('opendir').onclick=()=>openDir('folder','m3p');
-$('psdre').onclick=async()=>{if(!WEB||!BOK){say('m3p','도우미에 연결돼야 확인할 수 있어요. 위쪽 연결 상태를 봐 주세요.',1);return}await psdLoad();say('m3p',PSDOLD?'도우미 v2.1부터 PSD를 확인할 수 있어요.':`TestA에서 PSD ${PSDS?PSDS.length:0}개를 확인했어요.`)};
+/* v2.6 [파일 넣기]: 고른 PSD의 크기를 먼저 읽어 대표와 맞는지 보고, 맞는 것만 도우미에 보내 대표 PSD 폴더에 저장 */
+async function psdHead(f){try{const b=new Uint8Array(await f.slice(0,26).arrayBuffer());if(b.length<26||String.fromCharCode(b[0],b[1],b[2],b[3])!=='8BPS')return null;
+  const u=i=>((b[i]<<24)>>>0)+(b[i+1]<<16)+(b[i+2]<<8)+b[i+3];return{w:u(18),h:u(14)}}catch(_){return null}}
+let UPL=false;
+$('psdadd').onclick=()=>{if(UPL)return;if(!WEB||!BOK){say('m3p','도우미에 연결돼야 파일을 넣을 수 있어요. 위쪽 [도우미 켜기]를 먼저 눌러 주세요.',1);return}$('psdfile').value='';$('psdfile').click()};
+$('psdfile').onchange=async()=>{const fs=[...$('psdfile').files];if(!fs.length)return;const R=reps(P()),done=[],skip=[];UPL=true;
+  try{for(let i=0;i<fs.length;i++){const f=fs[i],z=await psdHead(f);
+      if(!z){skip.push(`${f.name}: PSD 파일이 아니에요`);continue}
+      const r=R.find(x=>x.w===z.w&&x.h===z.h);
+      if(!r){skip.push(`${f.name}: ${z.w}×${z.h}라서 맞는 대표가 없어요 (대표: ${R.map(x=>x.w+'×'+x.h).join(', ')})`);continue}
+      say('m3p',`올리는 중 (${i+1}/${fs.length}) ${f.name} · ${(f.size/1048576).toFixed(1)}MB … 큰 파일은 조금 걸려요.`);
+      try{const x=await bget('/upload?name='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});
+        if(x.status===404){skip.push(`${f.name}: 지금 켜진 도우미가 예전 버전이에요. 도우미를 v2.6으로 바꿔 주세요`);continue}
+        const j=await x.json();
+        if(j.ok)done.push(`${r.id} ← ${j.name}`);
+        else skip.push(`${f.name}: ${({nodir:'대표 PSD 폴더를 못 찾았어요 (osmu_config.txt 확인)','not psd':'PSD 파일이 아니에요',incomplete:'올리다 끊겼어요. 다시 넣어 주세요','too big':'파일이 너무 커요 (4GB까지)','bad name':'파일 이름이 .psd로 끝나야 해요'})[j.why]||'저장하지 못했어요'}`)}
+      catch(e){skip.push(`${f.name}: 도우미에 보내지 못했어요 (${e&&e.message||e})`)}}}
+  finally{UPL=false}
+  await psdLoad();
+  say('m3p',(done.length?`넣었어요: ${done.join(', ')}.`:'')+(skip.length?` 못 넣은 파일: ${skip.join(' / ')}`:''),!done.length)};
+$('psdre').onclick=async()=>{if(!WEB||!BOK){say('m3p','도우미에 연결돼야 확인할 수 있어요. 위쪽 연결 상태를 봐 주세요.',1);return}await psdLoad();say('m3p',PSDOLD?'도우미 v2.1부터 PSD를 확인할 수 있어요.':`대표 PSD 폴더에서 PSD ${PSDS?PSDS.length:0}개를 확인했어요.`)};
 $('openexp').onclick=async()=>{if(await openDir('export','m7r')){P().got=true;all()}};
 $('openpsd').onclick=()=>openDir('psd','m7r');
 async function webPoll(){try{const r=await bget('/status'),j=await r.json();if(!j.ok)throw new Error(j.why||r.status);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# osmu_helper_mac.py  (v2.5-mac · 배너 자동화 도우미, Mac용)
+# osmu_helper_mac.py  (v2.6-mac · 배너 자동화 도우미, Mac용)
+# v2.6: 대시보드 [파일 넣기]로 고른 PSD를 받아 대표 PSD 폴더에 저장 (/upload)
 # Windows 의 osmu_helper.ps1 (v2.4) 과 같은 일을 Mac 에서 해요. 웹 대시보드는 그대로 써요.
 #   1) 웹 대시보드(https://osmu-banner.web.app)가 이 Mac 의 http://localhost:47615 로 작업을 보냄
 #   2) 다운로드 폴더에 저장된 osmu_plan_*.txt / osmu_confirm_*.txt 도 지켜봄 (로컬 b_dashboard.html 용)
@@ -19,14 +20,16 @@ import time
 import urllib.parse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import ThreadingMixIn
 
-VERSION = '2.5-mac'
+VERSION = '2.6-mac'
 PORT = 47615
 QUIET = '--quiet' in sys.argv
 NO_DOWNLOADS = '--no-downloads' in sys.argv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ALLOWED = ['https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com']
+ALLOWED = ['https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com',
+           'http://localhost:5050', 'http://127.0.0.1:5050']   # 웹에 올리기 전 로컬 미리보기 (python3 -m http.server 5050)
 if os.environ.get('OSMU_EXTRA_ORIGIN'):
     ALLOWED += os.environ['OSMU_EXTRA_ORIGIN'].split(',')
 HOSTS = ['localhost:%d' % PORT, '127.0.0.1:%d' % PORT]
@@ -267,6 +270,17 @@ def psd_size(fp):
         return None
 
 
+def safe_psd_name(n):
+    n = os.path.basename(str(n or '').replace('\\', '/'))
+    n = re.sub(r'[\x00-\x1f\\/:*?"<>|]', '_', n).strip().lstrip('.')
+    if not n or len(n) > 150 or not n.lower().endswith('.psd'):
+        return None
+    return n
+
+
+MAX_UPLOAD = 4 * 1024 ** 3
+
+
 def psd_list_json():
     if not pdir_ok():
         return '[]'
@@ -287,6 +301,7 @@ REASON = {200: 'OK', 204: 'No Content', 400: 'Bad Request', 403: 'Forbidden', 40
 class Handler(BaseHTTPRequestHandler):
     server_version = 'osmu-helper'
     sys_version = ''
+    timeout = 2   # 브라우저가 연결만 열어 두고 요청을 안 보내도 멈추지 않게 (Windows 도우미의 ReceiveTimeout 과 같음)
 
     def log_message(self, *a):
         pass
@@ -349,6 +364,8 @@ class Handler(BaseHTTPRequestHandler):
         if not ok_origin:
             say('  허용하지 않은 곳에서 온 요청을 막았어요: %s' % origin)
             return self.send_json(403, '{"ok":false,"why":"origin"}', None)
+        if method == 'POST' and path == '/upload':
+            return self.upload(query, origin)
         n = int(self.headers.get('Content-Length') or 0)
         if n > 2 * 1024 * 1024:
             return self.send_json(413, '{"ok":false,"why":"too big"}', origin)
@@ -414,7 +431,50 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(404, '{"ok":false,"why":"no such path"}', origin)
 
 
-class Server(HTTPServer):
+    def upload(self, query, origin):
+        # 대시보드 [파일 넣기]: 고른 PSD를 그대로 받아 대표 PSD 폴더에 저장 (같은 이름이면 새 파일로 바꿈)
+        name = None
+        for kv in query.split('&'):
+            if kv.startswith('name='):
+                name = urllib.parse.unquote_plus(kv[5:])
+        name = safe_psd_name(name)
+        n = int(self.headers.get('Content-Length') or 0)
+        if not name:
+            return self.send_json(400, '{"ok":false,"why":"bad name"}', origin)
+        if n <= 0 or n > MAX_UPLOAD:
+            return self.send_json(413, '{"ok":false,"why":"too big"}', origin)
+        if not pdir_ok():
+            return self.send_json(200, '{"ok":false,"why":"nodir"}', origin)
+        tmp = os.path.join(PDIR, '.osmu_upload_%d.tmp' % now_ms())
+        dst = os.path.join(PDIR, name)
+        got = 0
+        try:
+            self.connection.settimeout(30)
+            with open(tmp, 'wb') as f:
+                while got < n:
+                    b = self.rfile.read(min(1048576, n - got))
+                    if not b:
+                        break
+                    f.write(b)
+                    got += len(b)
+            z = psd_size(tmp) if got == n else None
+            if not z:
+                os.remove(tmp)
+                return self.send_json(400, '{"ok":false,"why":"%s"}' % ('incomplete' if got < n else 'not psd'), origin)
+            os.replace(tmp, dst)
+        except Exception as e:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+            say('  PSD 저장 실패: %s (%s)' % (name, e))
+            return self.send_json(500, '{"ok":false,"why":"save"}', origin)
+        say('PSD 받음: %s (%dx%d, %.1fMB) → %s' % (name, z[0], z[1], n / 1048576.0, PDIR))
+        return self.send_json(200, '{"ok":true,"name":%s,"w":%d,"h":%d,"mb":%s}' % (jstr(name), z[0], z[1], round(n / 1048576.0, 1)), origin)
+
+
+class Server(ThreadingMixIn, HTTPServer):
+    daemon_threads = True    # 요청마다 따로 처리해서, 느린 연결 하나가 다른 요청을 막지 않게
     allow_reuse_address = True   # 막 끈 직후(TIME_WAIT)에도 다시 켜지게. 켜져 있는 도우미가 있으면 macOS 는 여전히 막아요
 
 
