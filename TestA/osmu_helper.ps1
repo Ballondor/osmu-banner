@@ -1,4 +1,6 @@
-﻿# osmu_helper.ps1  (v2.2 · 배너 자동화 도우미)
+﻿# osmu_helper.ps1  (v2.4 · 배너 자동화 도우미)
+# v2.4: 대표 PSD 폴더를 osmu_config.txt 의 psd_dir= 로 따로 지정 (예: 구글 드라이브 폴더). 결과(variations/psd·export·preview)도 그 폴더에 생김
+#       비워 두면 예전처럼 TestA 폴더. 진행 상황·기록·작업 파일은 계속 TestA 에 둠
 # v2.2: -Quiet (창 없이 실행, 이미 켜져 있으면 조용히 끝남, 기록은 variations\osmu_helper_log.txt), 웹에서 끄기(/quit)
 # v2.1: 대표 PSD 목록(/psds), 폴더 열기(/open), 리포트 보기(/report) 추가
 # 켜 두면 두 가지 길로 대시보드 작업을 받아 포토샵에 넘겨요.
@@ -11,7 +13,32 @@ param([int]$Port = 47615, [switch]$NoDownloads, [switch]$Quiet)
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$VERSION = '2.2'
+$VERSION = '2.4'
+
+# 대표 PSD 폴더: osmu_config.txt 의 psd_dir= (없거나 비면 TestA). %USERPROFILE% 같은 환경 변수, TestA 기준 상대 경로도 돼요.
+# psd_dir 를 여러 줄 쓰면 이 PC에 실제로 있는 첫 폴더를 써요 (PC마다 경로가 다를 때). 하나도 없으면 첫 줄 경로로 알려 줘요.
+$pdir = $here; $pdirSet = $false
+$cands = @()
+$cfg = Join-Path $here 'osmu_config.txt'
+if (Test-Path -LiteralPath $cfg) {
+  foreach ($line in [IO.File]::ReadAllLines($cfg, $utf8)) {
+    $line = $line.TrimStart([char]0xFEFF).Trim()
+    if ($line -match '^psd_dir\s*=\s*(.+)$') {
+      $v = [Environment]::ExpandEnvironmentVariables($Matches[1].Trim().Trim('"'))
+      if ($v) {
+        if (-not [IO.Path]::IsPathRooted($v)) { $v = Join-Path $here $v }
+        $cands += $v.TrimEnd('\', '/')
+      }
+    }
+  }
+}
+if ($cands.Count) {
+  $pdirSet = $true
+  $pdir = $cands[0]
+  foreach ($c in $cands) { if (Test-Path -LiteralPath $c -PathType Container) { $pdir = $c; break } }
+}
+function Pdir-Ok { Test-Path -LiteralPath $pdir -PathType Container }
+$rdir = [IO.Path]::Combine($pdir, 'variations')   # 결과 폴더 (resize_from_pc 가 PSD 옆에 만듦)
 
 $ALLOWED = @('https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com')
 if ($env:OSMU_EXTRA_ORIGIN) { $ALLOWED += ($env:OSMU_EXTRA_ORIGIN -split ',') }
@@ -38,7 +65,7 @@ $jdir = Join-Path $here 'jobs'
 New-Item -ItemType Directory -Force -Path $jdir | Out-Null
 $hb = Join-Path $vdir 'osmu_helper.js'
 $status = Join-Path $vdir 'osmu_status.js'
-$review = Join-Path $vdir 'osmu_review_data.js'
+$review = [IO.Path]::Combine($rdir, 'osmu_review_data.js')   # 미리보기 목록은 PSD 폴더 쪽 variations 에 생겨요
 
 $script:queue = New-Object System.Collections.ArrayList
 $script:job = $null
@@ -78,14 +105,14 @@ function Start-Next {
   $mode = if ($name -like 'osmu_plan_*') { 1 } else { 2 }
   $label = if ($mode -eq 1) { '1단계 미리보기' } else { '2단계 최종' }
   $id = [string](Now-Ms)
-  if (-not $ps -or $missing.Count) {
-    $why = if (-not $ps) { '포토샵 실행 파일을 못 찾았어요 (C:\Program Files\Adobe\Adobe Photoshop ...).' } else { ($missing -join ', ') + ' 파일이 이 폴더에 없어요.' }
+  if (-not $ps -or $missing.Count -or -not (Pdir-Ok)) {
+    $why = if (-not $ps) { '포토샵 실행 파일을 못 찾았어요 (C:\Program Files\Adobe\Adobe Photoshop ...).' } elseif ($missing.Count) { ($missing -join ', ') + ' 파일이 이 폴더에 없어요.' } else { "대표 PSD 폴더를 못 찾았어요: $pdir (osmu_config.txt 의 psd_dir, 구글 드라이브가 켜져 있는지 확인해 주세요)" }
     $j = '{"t":' + (Now-Ms) + ',"job":"' + $id + '","state":"error","mode":' + $mode + ',"file":"","started":"","ended":"","steps":[],"msgs":[' + (ConvertTo-Json $why -Compress) + ']}'
     try { [IO.File]::WriteAllText($status, "window.OSMU_STATUS=$j;", $utf8) } catch {}
     Say "  $label 실행 못 함: $why"
     return
   }
-  [IO.File]::WriteAllText((Join-Path $here 'osmu_job.txt'), "id=$id`r`nmode=$mode`r`nfile=$f`r`n", $utf8)
+  [IO.File]::WriteAllText((Join-Path $here 'osmu_job.txt'), "id=$id`r`nmode=$mode`r`nfile=$f`r`npsd_dir=$pdir`r`n", $utf8)
   Say "$label 시작: $name"
   $script:job = @{ id = $id; label = $label; deadline = (Get-Date).AddMinutes(30) }
   Start-Process -FilePath $ps -ArgumentList ('"' + $auto + '"')
@@ -149,7 +176,7 @@ function Review-Files {
   return @($o.files)
 }
 function Path-ForUrl($u) {
-  if ($u -match '^variations/(preview|export)/[^/\\]+$') { return (Join-Path $here ([Uri]::UnescapeDataString($u) -replace '/', [IO.Path]::DirectorySeparatorChar)) }
+  if ($u -match '^variations/(preview|export)/[^/\\]+$') { return [IO.Path]::Combine($pdir, ([Uri]::UnescapeDataString($u) -replace '/', [IO.Path]::DirectorySeparatorChar)) }
   if ($u -match '^file:///') { return [Uri]::UnescapeDataString($u.Substring(8)) }
   return $null
 }
@@ -166,7 +193,8 @@ function Psd-Size($fp) {
 }
 function Psd-ListJson {
   $items = @()
-  foreach ($f in @(Get-ChildItem -LiteralPath $here -File -Filter '*.psd' -ErrorAction SilentlyContinue)) {
+  if (-not (Pdir-Ok)) { return '[]' }
+  foreach ($f in @(Get-ChildItem -LiteralPath $pdir -File -Filter '*.psd' -ErrorAction SilentlyContinue)) {
     $z = Psd-Size $f.FullName
     $w = 0; $h = 0; if ($z) { $w = $z.w; $h = $z.h }
     $ms = ([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds()
@@ -198,7 +226,7 @@ function Handle($req) {
     $st = Read-JsVar $status 'OSMU_STATUS'; if (-not $st) { $st = 'null' }
     $busy = if ($script:job) { 'true' } else { 'false' }
     $psOk = if ($ps) { 'true' } else { 'false' }
-    $json = '{"ok":true,"v":"' + $VERSION + '","quiet":' + $(if ($Quiet) { 'true' } else { 'false' }) + ',"t":' + (Now-Ms) + ',"busy":' + $busy + ',"queue":' + $script:queue.Count + ',"photoshop":' + $psOk + ',"folder":' + (ConvertTo-Json ([string]$here) -Compress) + ',"status":' + $st + '}'
+    $json = '{"ok":true,"v":"' + $VERSION + '","quiet":' + $(if ($Quiet) { 'true' } else { 'false' }) + ',"t":' + (Now-Ms) + ',"busy":' + $busy + ',"queue":' + $script:queue.Count + ',"photoshop":' + $psOk + ',"folder":' + (ConvertTo-Json ([string]$pdir) -Compress) + ',"psdDirOk":' + $(if (Pdir-Ok) { 'true' } else { 'false' }) + ',"status":' + $st + '}'
     SendJson $s 200 $json $origin; return
   }
   if ($req.method -eq 'GET' -and $path -eq '/review') {
@@ -215,19 +243,19 @@ function Handle($req) {
     Send $s 200 $ct ([IO.File]::ReadAllBytes($fp)) $origin; return
   }
   if ($req.method -eq 'GET' -and $path -eq '/psds') {
-    SendJson $s 200 ('{"ok":true,"folder":' + (ConvertTo-Json ([string]$here) -Compress) + ',"psds":' + (Psd-ListJson) + '}') $origin; return
+    SendJson $s 200 ('{"ok":true,"folder":' + (ConvertTo-Json ([string]$pdir) -Compress) + ',"psdDirOk":' + $(if (Pdir-Ok) { 'true' } else { 'false' }) + ',"psds":' + (Psd-ListJson) + '}') $origin; return
   }
   if ($req.method -eq 'GET' -and $path -eq '/report') {
-    $fin = Join-Path $vdir 'report.txt'; $pre = Join-Path (Join-Path $vdir 'preview') 'report.txt'
+    $fin = [IO.Path]::Combine($rdir, 'report.txt'); $pre = [IO.Path]::Combine($rdir, 'preview', 'report.txt')
     $ft = Text-Of $fin; $pt = Text-Of $pre
     $fj = if ($ft -ne $null) { ConvertTo-Json $ft -Compress } else { 'null' }
     $pj = if ($pt -ne $null) { ConvertTo-Json $pt -Compress } else { 'null' }
     SendJson $s 200 ('{"ok":true,"final":' + $fj + ',"finalMs":' + (Ms-Of $fin) + ',"preview":' + $pj + ',"previewMs":' + (Ms-Of $pre) + '}') $origin; return
   }
   if ($req.method -eq 'POST' -and $path -eq '/open') {
-    # 정해진 폴더만 열어요 (TestA, 결과 JPG, 결과 PSD, 미리보기)
+    # 정해진 폴더만 열어요 (대표 PSD 폴더, 결과 JPG, 결과 PSD, 미리보기)
     try { $o = $req.body | ConvertFrom-Json } catch { $o = $null }
-    $map = @{ folder = $here; export = (Join-Path $vdir 'export'); psd = (Join-Path $vdir 'psd'); preview = (Join-Path $vdir 'preview') }
+    $map = @{ folder = $pdir; export = [IO.Path]::Combine($rdir, 'export'); psd = [IO.Path]::Combine($rdir, 'psd'); preview = [IO.Path]::Combine($rdir, 'preview') }
     $what = if ($o) { [string]$o.what } else { '' }
     if (-not $map.ContainsKey($what)) { SendJson $s 400 '{"ok":false,"why":"bad folder"}' $origin; return }
     $fp = $map[$what]
@@ -258,7 +286,8 @@ try { $listener.Start() } catch {
   if ($Quiet) { Say "이미 켜져 있어서 새로 켜지 않았어요 (포트 $Port 사용 중)."; exit 0 }
   Write-Host "포트 $Port 를 열 수 없어요. 도우미가 이미 켜져 있는지 확인해 주세요. ($_)"; Read-Host '엔터를 누르면 닫혀요'; exit 1
 }
-if ($Quiet) { Say "도우미 v$VERSION 를 창 없이 켰어요. (폴더: $here)" }
+if ($Quiet) { Say "도우미 v$VERSION 를 창 없이 켰어요. (대표 PSD 폴더: $pdir)" }
+if (-not (Pdir-Ok)) { Say "  대표 PSD 폴더를 못 찾았어요: $pdir  → osmu_config.txt 의 psd_dir 와 구글 드라이브가 켜져 있는지 확인해 주세요." }
 
 $seen = @{}
 if (-not $NoDownloads -and (Test-Path $dl)) {
@@ -271,7 +300,7 @@ Write-Host "배너 자동화 도우미 v$VERSION 가 켜졌어요. 이 창은 �
 Write-Host "  웹 대시보드  : https://osmu-banner.web.app  (이 PC에서 열기)"
 Write-Host "  연결 주소    : http://localhost:$Port  (이 PC 안에서만)"
 Write-Host "  다운로드 폴더: $dl  (로컬 b_dashboard.html 용, 예전처럼 지켜봐요)"
-Write-Host "  대표 PSD 폴더: $here"
+Write-Host ("  대표 PSD 폴더: $pdir" + $(if ($pdirSet) { '  (osmu_config.txt 에서 지정)' } else { '' }))
 if ($ps) { Write-Host "  포토샵       : $ps" } else { Write-Host '  포토샵       : 못 찾았어요 (C:\Program Files\Adobe\Adobe Photoshop ...). 작업을 받으면 오류로 알려 줘요.' }
 if ($missing.Count) { Write-Host ('  빠진 파일    : ' + ($missing -join ', ')) }
 Write-Host ''

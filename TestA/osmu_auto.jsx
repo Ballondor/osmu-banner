@@ -1,4 +1,5 @@
-﻿// osmu_auto.jsx  (v1.1 · 도우미 전용, 직접 실행하지 않아도 돼요)
+﻿// osmu_auto.jsx  (v1.2 · 도우미 전용, 직접 실행하지 않아도 돼요)
+// v1.2: osmu_job.txt 의 psd_dir= 폴더에서 대표 PSD를 찾음 (도우미 v2.4, 없으면 예전처럼 이 폴더). 리포트도 그 폴더의 variations 에서 읽음
 // v1.1: 대표마다 report.txt 가 덮어써지던 것을, 이번 실행의 대표 전부를 한 파일에 모아 씀
 // osmu_helper.ps1 이 다운로드 폴더에서 대시보드 파일(작업 계획 / OK 목록)을 보면 이 스크립트를 포토샵에 보내요.
 //  1) 같은 폴더의 osmu_job.txt 를 읽음 (mode=1 이면 1단계, 2 이면 2단계, file=대시보드 파일 경로)
@@ -50,6 +51,9 @@
         if (!(st.mode == 1 || st.mode == 2) || !st.file) { st.msgs.push('osmu_job.txt 내용이 비어 있거나 잘못됐어요.'); finish('error'); return; }
         var jf = new File(st.file);
         if (!jf.exists) { st.msgs.push('대시보드 파일을 못 찾았어요: ' + st.file); finish('error'); return; }
+        var pdir = J.psd_dir ? new Folder(J.psd_dir) : here;
+        if (!pdir.exists) { st.msgs.push('대표 PSD 폴더를 못 찾았어요: ' + J.psd_dir); finish('error'); return; }
+        var rvdir = new Folder(pdir + '/variations');   // resize_from_pc 가 PSD 옆에 결과를 만듦
         writeSt();
 
         // 2) 파일에 나온 대표 사이즈 (나온 순서대로)
@@ -62,8 +66,8 @@
         }
         if (!reps.length) { st.msgs.push('파일에 만들 배너가 없어요.'); finish('error'); return; }
 
-        // 이 폴더의 PSD 크기 목록
-        var psds = here.getFiles(function (f) { return f instanceof File && /\.psd$/i.test(decodeURI(f.name)); }), bySize = {};
+        // 대표 PSD 폴더의 PSD 크기 목록
+        var psds = pdir.getFiles(function (f) { return f instanceof File && /\.psd$/i.test(decodeURI(f.name)); }), bySize = {};
         for (var p = 0; p < psds.length; p++) {
             var z = psdSize(psds[p]); if (!z) continue;
             var kk = z.w + 'x' + z.h; (bySize[kk] = bySize[kk] || []).push(psds[p]);
@@ -82,7 +86,7 @@
         app.displayDialogs = DialogModes.NO;
         var bad = 0, merged = [];
         // resize_from_pc 는 대표마다 report.txt 를 새로 씀 (1단계: variations/preview, 2단계: variations) → 대표마다 읽어 모아 둠
-        var repFile = new File(vdir + (st.mode == 1 ? '/preview/report.txt' : '/report.txt'));
+        var repFile = new File(rvdir + (st.mode == 1 ? '/preview/report.txt' : '/report.txt'));
         for (var s = 0; s < reps.length; s++) {
             var step = st.steps[s];
             if (!reps[s].file) { bad++; merged.push('=== ' + reps[s].key + ' 대표 ===\n이 폴더에 ' + reps[s].key + ' 크기 PSD가 없어서 건너뛰었어요.'); continue; }

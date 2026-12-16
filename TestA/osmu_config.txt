@@ -1,0 +1,16 @@
+﻿# 배너 자동화 설정 (도우미 v2.4)
+# 대표 PSD를 둘 폴더예요. psd_dir= 뒤에 경로를 적고 저장해요. (메모장 → 저장할 때 인코딩은 UTF-8 그대로)
+# psd_dir 줄이 없으면 예전처럼 TestA 폴더를 써요. 맨 앞에 # 을 붙이면 그 줄은 꺼져요.
+# 여러 줄 적으면 이 PC에 실제로 있는 첫 폴더를 써요. (PC마다 경로가 다를 때)
+# 결과(variations\psd, export, preview)도 이 폴더 안에 생겨요.
+# 바꾼 뒤에는 도우미를 껐다 켜요. (웹 [도우미 끄기] → [도우미 켜기])
+
+# [테스트] iCloud Drive 의 Desktop\형준\PSD_TEST
+#   Windows (iCloud for Windows): 아래 첫 줄
+#   Mac: 둘째 줄
+psd_dir=%USERPROFILE%\iCloudDrive\Desktop\형준\PSD_TEST
+psd_dir=/Users/bhj/Library/Mobile Documents/com~apple~CloudDocs/Desktop/형준/PSD_TEST
+
+# 구글 드라이브 데스크톱 앱 예시 (드라이브 문자는 PC마다 다를 수 있어요)
+#psd_dir=G:\내 드라이브\OSMU_PSD
+#psd_dir=G:\공유 드라이브\디자인팀\OSMU_PSD
