@@ -1,8 +1,9 @@
-﻿// osmu_auto.jsx  (v1.1 · 도우미 전용, 직접 실행하지 않아도 돼요)
+﻿// osmu_auto.jsx  (v1.2 · 도우미 전용, 직접 실행하지 않아도 돼요)
+// v1.2: 대표 PSD를 master/<기획전 이름> 폴더에서만 찾음 (기획전 이름 = 대시보드 파일의 #prefix 줄)
 // v1.1: 대표마다 report.txt 가 덮어써지던 것을, 이번 실행의 대표 전부를 한 파일에 모아 씀
 // osmu_helper.ps1 이 다운로드 폴더에서 대시보드 파일(작업 계획 / OK 목록)을 보면 이 스크립트를 포토샵에 보내요.
 //  1) 같은 폴더의 osmu_job.txt 를 읽음 (mode=1 이면 1단계, 2 이면 2단계, file=대시보드 파일 경로)
-//  2) 파일에 적힌 대표 사이즈(@가로x세로)마다, 이 폴더의 PSD 중 크기가 같은 걸 찾아 열고
+//  2) 파일에 적힌 대표 사이즈(@가로x세로)마다, 그 기획전 폴더의 PSD 중 크기가 같은 걸 찾아 열고
 //  3) resize_from_pc.jsx 를 창 없이 실행 (배치 계산은 resize_from_pc.jsx 그대로)
 //  4) 진행 상황을 variations/osmu_status.js 에 써서 대시보드가 보여 줌
 #target photoshop
@@ -53,8 +54,9 @@
         writeSt();
 
         // 2) 파일에 나온 대표 사이즈 (나온 순서대로)
-        var lines = readText(jf).split(/\r?\n/), reps = [], seenR = {}, cnt = {};
+        var lines = readText(jf).split(/\r?\n/), reps = [], seenR = {}, cnt = {}, promo = '';
         for (var k = 0; k < lines.length; k++) {
+            var pm = lines[k].match(/^#prefix\s+([A-Za-z0-9_-]+)\s*$/); if (pm) { promo = pm[1]; continue; }
             var mm = lines[k].match(/@(\d+)x(\d+)\s*$/); if (!mm || /^\s*#/.test(lines[k])) continue;
             var key = mm[1] + 'x' + mm[2];
             if (!seenR[key]) { seenR[key] = 1; reps.push({ w: +mm[1], h: +mm[2], key: key }); cnt[key] = 0; }
@@ -62,8 +64,10 @@
         }
         if (!reps.length) { st.msgs.push('파일에 만들 배너가 없어요.'); finish('error'); return; }
 
-        // 이 폴더의 PSD 크기 목록
-        var psds = here.getFiles(function (f) { return f instanceof File && /\.psd$/i.test(decodeURI(f.name)); }), bySize = {};
+        // 기획전 폴더의 PSD 크기 목록
+        if (!promo) { st.msgs.push('대시보드 파일에 기획전 이름(#prefix)이 없어요.'); finish('error'); return; }
+        var pdir = new Folder(here + '/master/' + promo), where = 'master/' + promo + ' 폴더';
+        var psds = !pdir.exists ? [] : pdir.getFiles(function (f) { return f instanceof File && /\.psd$/i.test(decodeURI(f.name)); }), bySize = {};
         for (var p = 0; p < psds.length; p++) {
             var z = psdSize(psds[p]); if (!z) continue;
             var kk = z.w + 'x' + z.h; (bySize[kk] = bySize[kk] || []).push(psds[p]);
@@ -72,7 +76,7 @@
             var c = bySize[reps[r].key] || [], pick = null;
             for (var ci = 0; ci < c.length; ci++) if (!pick || c[ci].modified > pick.modified) pick = c[ci];
             reps[r].file = pick;
-            st.steps.push({ rep: reps[r].key, psd: pick ? decodeURI(pick.name) : '', state: pick ? 'wait' : 'nopsd', lines: cnt[reps[r].key], msgs: c.length > 1 ? ['크기가 같은 PSD가 ' + c.length + '개라서 가장 최근에 저장한 ' + decodeURI(pick.name) + '을 썼어요.'] : (pick ? [] : ['이 폴더에 ' + reps[r].key + ' 크기 PSD가 없어요.']) });
+            st.steps.push({ rep: reps[r].key, psd: pick ? decodeURI(pick.name) : '', state: pick ? 'wait' : 'nopsd', lines: cnt[reps[r].key], msgs: c.length > 1 ? ['크기가 같은 PSD가 ' + c.length + '개라서 가장 최근에 저장한 ' + decodeURI(pick.name) + '을 썼어요.'] : (pick ? [] : [where + '에 ' + reps[r].key + ' 크기 PSD가 없어요.']) });
         }
         writeSt();
 
@@ -85,7 +89,7 @@
         var repFile = new File(vdir + (st.mode == 1 ? '/preview/report.txt' : '/report.txt'));
         for (var s = 0; s < reps.length; s++) {
             var step = st.steps[s];
-            if (!reps[s].file) { bad++; merged.push('=== ' + reps[s].key + ' 대표 ===\n이 폴더에 ' + reps[s].key + ' 크기 PSD가 없어서 건너뛰었어요.'); continue; }
+            if (!reps[s].file) { bad++; merged.push('=== ' + reps[s].key + ' 대표 ===\n' + where + '에 ' + reps[s].key + ' 크기 PSD가 없어서 건너뛰었어요.'); continue; }
             var t0 = new Date().getTime();
             step.state = 'run'; writeSt();
             var doc = null, opened = false;

@@ -1,4 +1,6 @@
-﻿# osmu_helper.ps1  (v2.2 · 배너 자동화 도우미)
+﻿# osmu_helper.ps1  (v2.4 · 배너 자동화 도우미)
+# v2.4: 포토샵 자동화 연결(COM)로 실행해서 "스크립트를 실행하려고 합니다" 창이 뜨지 않음 (포토샵 경고 설정은 바꾸지 않음)
+# v2.3: 대표 PSD를 기획전마다 master\<기획전 이름> 폴더에 따로 보관 (/psds?promo=, 대시보드에서 PSD 넣기 /psd, 폴더 열기)
 # v2.2: -Quiet (창 없이 실행, 이미 켜져 있으면 조용히 끝남, 기록은 variations\osmu_helper_log.txt), 웹에서 끄기(/quit)
 # v2.1: 대표 PSD 목록(/psds), 폴더 열기(/open), 리포트 보기(/report) 추가
 # 켜 두면 두 가지 길로 대시보드 작업을 받아 포토샵에 넘겨요.
@@ -7,11 +9,11 @@
 # 진행 상황은 variations/osmu_status.js, 결과 목록은 variations/osmu_review_data.js 를 그대로 씀 (osmu_auto.jsx, resize_from_pc_v1.0.jsx 는 v1.0 그대로)
 # 이 파일은 TestA(대표 PSD가 있는 폴더)에 두고 osmu_helper_start.bat 로 켜요. 창을 닫으면 꺼져요.
 # 보안: 127.0.0.1(이 PC)에서만 받고, 허용한 대시보드 주소(Origin)와 Host 가 맞는 요청만 처리해요.
-param([int]$Port = 47615, [switch]$NoDownloads, [switch]$Quiet)
+param([int]$Port = 47615, [switch]$NoDownloads, [switch]$Quiet, [string]$RunJob)
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$VERSION = '2.2'
+$VERSION = '2.4'
 
 $ALLOWED = @('https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com')
 if ($env:OSMU_EXTRA_ORIGIN) { $ALLOWED += ($env:OSMU_EXTRA_ORIGIN -split ',') }
@@ -88,14 +90,55 @@ function Start-Next {
   [IO.File]::WriteAllText((Join-Path $here 'osmu_job.txt'), "id=$id`r`nmode=$mode`r`nfile=$f`r`n", $utf8)
   Say "$label 시작: $name"
   $script:job = @{ id = $id; label = $label; deadline = (Get-Date).AddMinutes(30) }
-  Start-Process -FilePath $ps -ArgumentList ('"' + $auto + '"')
+  # 포토샵이 끝날 때까지 기다리는 호출이라, 도우미가 멈추지 않게 따로 띄운 창 없는 PowerShell 에서 실행
+  Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $here 'osmu_helper.ps1') + '" -Quiet -RunJob ' + $id)
+}
+function Connect-Photoshop {
+  # 이미 켜진 포토샵이 있으면 그 버전에, 없으면 기본으로 등록된 포토샵에 연결 (꺼져 있으면 켜짐)
+  $ids = @()
+  $run = Get-Process Photoshop -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+  if ($run) {
+    foreach ($k in [Microsoft.Win32.Registry]::ClassesRoot.GetSubKeyNames()) {
+      if ($k -notmatch '^Photoshop\.Application\.\d+\z') { continue }
+      $c = [Microsoft.Win32.Registry]::GetValue("HKEY_CLASSES_ROOT\$k\CLSID", '', $null)
+      $srv = [string][Microsoft.Win32.Registry]::GetValue("HKEY_CLASSES_ROOT\CLSID\$c\LocalServer32", '', $null)
+      if ($c -and $srv.IndexOf($run.Path, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $ids += $k }
+    }
+  }
+  foreach ($k in ($ids + 'Photoshop.Application')) { try { return (New-Object -ComObject $k -ErrorAction Stop) } catch { Say "  포토샵 연결 실패 ($k): $($_.Exception.Message)" } }
+  return $null
+}
+function Invoke-Job($id) {
+  $app = Connect-Photoshop
+  if (-not $app) {
+    Say '  자동화 연결이 안 돼서 예전 방식으로 실행해요. 포토샵에 확인 창이 뜨면 [예]를 눌러 주세요.'
+    Start-Process -FilePath $ps -ArgumentList ('"' + $auto + '"'); return
+  }
+  $code = '$.evalFile(new File("' + $auto.Replace('%', '%25').Replace('\', '/') + '"));'
+  $until = (Get-Date).AddMinutes(5)
+  while ($true) {
+    try { [void]$app.DoJavaScript($code); return } catch {
+      $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+      # 포토샵이 켜지는 중이거나 다른 창이 떠 있어 바쁘면 (호출 거절) 잠시 뒤 다시
+      if (@(-2147418111, -2147417846) -contains $e.HResult -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2; continue }
+      Say "  포토샵 실행 오류: $($e.Message)"
+      $t = Read-JsVar $status 'OSMU_STATUS'
+      if ($t -and $t -match ('"job":"' + $id + '","state":"(done|error)"')) { return }
+      $why = '포토샵에서 실행하지 못했어요. 포토샵에 다른 창이 떠 있으면 닫고 다시 눌러 주세요. (' + $e.Message + ')'
+      $mode = if ((Text-Of (Join-Path $here 'osmu_job.txt')) -match 'mode=2') { 2 } else { 1 }
+      $j = '{"t":' + (Now-Ms) + ',"job":"' + $id + '","state":"error","mode":' + $mode + ',"file":"","started":"","ended":"","steps":[],"msgs":[' + (ConvertTo-Json $why -Compress) + ']}'
+      try { [IO.File]::WriteAllText($status, "window.OSMU_STATUS=$j;", $utf8) } catch {}
+      return
+    }
+  }
 }
 function Check-Job {
   if (-not $script:job) { return }
   $t = Read-JsVar $status 'OSMU_STATUS'
-  $mine = $t -and ($t -match ('"job":"' + $script:job.id + '"'))
-  if ($mine -and $t -match '"state":"done"') { Say ("{0} 끝. 대시보드에 결과가 떠요." -f $script:job.label); $script:job = $null }
-  elseif ($mine -and $t -match '"state":"error"') { Say ("{0} 끝났지만 문제가 있어요. 대시보드에서 확인해 주세요." -f $script:job.label); $script:job = $null }
+  # 맨 앞의 전체 상태만 봄 (steps 안에도 "state":"done" 이 있어서, 대표 하나만 끝나도 다 끝난 걸로 보던 문제)
+  $end = if ($t -and $t -match ('"job":"' + $script:job.id + '","state":"(done|error)"')) { $Matches[1] } else { '' }
+  if ($end -eq 'done') { Say ("{0} 끝. 대시보드에 결과가 떠요." -f $script:job.label); $script:job = $null }
+  elseif ($end -eq 'error') { Say ("{0} 끝났지만 문제가 있어요. 대시보드에서 확인해 주세요." -f $script:job.label); $script:job = $null }
   elseif ((Get-Date) -gt $script:job.deadline) { Say '  30분이 지나도 안 끝나서 기다리기를 멈췄어요. 포토샵에 확인 창이 떠 있는지 봐 주세요.'; $script:job = $null }
 }
 
@@ -134,7 +177,13 @@ function Read-Request($client) {
   $parts = $lines[0] -split ' '
   $req = @{ method = $parts[0]; target = $parts[1]; headers = @{}; body = $null; stream = $s }
   for ($i = 1; $i -lt $lines.Length; $i++) { $k = $lines[$i].IndexOf(':'); if ($k -gt 0) { $req.headers[$lines[$i].Substring(0, $k).Trim().ToLower()] = $lines[$i].Substring($k + 1).Trim() } }
-  $len = 0; if ($req.headers['content-length']) { $len = [int]$req.headers['content-length'] }
+  $len = [int64]0; if ($req.headers['content-length']) { $len = [int64]$req.headers['content-length'] }
+  if ($req.method -eq 'POST' -and $parts[1].StartsWith('/psd?')) {
+    # PSD는 커서 메모리에 모으지 않고, 확인이 끝난 뒤 Save-Psd 가 바로 파일로 씀
+    $n0 = $all.Length - ($hdrEnd + 4); $rest = New-Object byte[] $n0
+    if ($n0 -gt 0) { [Array]::Copy($all, $hdrEnd + 4, $rest, 0, $n0) }
+    $req.len = $len; $req.rest = $rest; $client.ReceiveTimeout = 30000; return $req
+  }
   if ($len -gt 2MB) { $req.tooBig = $true; return $req }
   $have = $all.Length - ($hdrEnd + 4)
   $body = New-Object IO.MemoryStream
@@ -164,15 +213,54 @@ function Psd-Size($fp) {
     return @{ w = $w; h = $h }
   } catch { return $null }
 }
-function Psd-ListJson {
+function Psd-ListJson($dir) {
   $items = @()
-  foreach ($f in @(Get-ChildItem -LiteralPath $here -File -Filter '*.psd' -ErrorAction SilentlyContinue)) {
+  foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter '*.psd' -ErrorAction SilentlyContinue)) {
     $z = Psd-Size $f.FullName
     $w = 0; $h = 0; if ($z) { $w = $z.w; $h = $z.h }
     $ms = ([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds()
     $items += ('{"name":' + (ConvertTo-Json ([string]$f.Name) -Compress) + ',"w":' + $w + ',"h":' + $h + ',"ms":' + $ms + ',"mb":' + [Math]::Round($f.Length / 1MB, 1) + '}')
   }
   return '[' + ($items -join ',') + ']'
+}
+function Query-Val($query, $key) {
+  foreach ($kv in ($query -split '&')) { if ($kv.StartsWith("$key=")) { return [Uri]::UnescapeDataString($kv.Substring($key.Length + 1).Replace('+', ' ')) } }
+  return ''
+}
+function Promo-Dir($name) {
+  # 기획전 PSD 폴더: TestA\master\<기획전 이름> (영문·숫자·_·- 만)
+  if ([string]$name -notmatch '^[A-Za-z0-9_-]+\z') { return $null }
+  return (Join-Path (Join-Path $here 'master') $name)
+}
+function Save-Psd($req, $query, $origin) {
+  $s = $req.stream
+  $dir = Promo-Dir (Query-Val $query 'promo'); $name = Query-Val $query 'name'
+  if (-not $dir) { SendJson $s 400 '{"ok":false,"why":"bad promo"}' $origin; return }
+  if ($name -notmatch '^[^.].*\.psd\z' -or $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { SendJson $s 400 '{"ok":false,"why":"bad name"}' $origin; return }
+  $part = $null
+  try {
+    New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null
+    $part = Join-Path $dir ('.upload_' + (Now-Ms) + '.part')
+    $got = [int64]$req.rest.Length
+    $fs = [IO.File]::Create($part)
+    try {
+      $fs.Write($req.rest, 0, $req.rest.Length)
+      $buf = New-Object byte[] 1048576
+      while ($got -lt $req.len) { $n = $s.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $fs.Write($buf, 0, $n); $got += $n }
+    } finally { $fs.Close() }
+    if ($got -ne $req.len) { SendJson $s 400 '{"ok":false,"why":"incomplete"}' $origin; return }
+    $z = Psd-Size $part
+    if (-not $z) { SendJson $s 400 '{"ok":false,"why":"not psd"}' $origin; return }
+    # 같은 이름이 있으면 덮어쓰지 않고 _2, _3 … 으로 저장 (크기가 같으면 가장 최근 것을 씀)
+    $base = [IO.Path]::GetFileNameWithoutExtension($name); $final = $name; $k = 2
+    while (Test-Path -LiteralPath (Join-Path $dir $final)) { $final = "${base}_$k.psd"; $k++ }
+    [IO.File]::Move($part, (Join-Path $dir $final))
+    Say "PSD 넣음: $(Join-Path $dir $final)"
+    SendJson $s 200 ('{"ok":true,"name":' + (ConvertTo-Json ([string]$final) -Compress) + ',"w":' + $z.w + ',"h":' + $z.h + '}') $origin
+  } catch {
+    Say "  PSD를 저장하지 못했어요: $_"
+    SendJson $s 500 '{"ok":false,"why":"write failed"}' $origin
+  } finally { if ($part -and (Test-Path -LiteralPath $part)) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue } }
 }
 function Text-Of($fp) {
   if (-not (Test-Path -LiteralPath $fp)) { return $null }
@@ -215,8 +303,12 @@ function Handle($req) {
     Send $s 200 $ct ([IO.File]::ReadAllBytes($fp)) $origin; return
   }
   if ($req.method -eq 'GET' -and $path -eq '/psds') {
-    SendJson $s 200 ('{"ok":true,"folder":' + (ConvertTo-Json ([string]$here) -Compress) + ',"psds":' + (Psd-ListJson) + '}') $origin; return
+    # promo 가 있으면 그 기획전 폴더만, 없으면 예전처럼 TestA 바로 아래
+    $pn = Query-Val $query 'promo'; $d = $here
+    if ($pn) { $d = Promo-Dir $pn; if (-not $d) { SendJson $s 400 '{"ok":false,"why":"bad promo"}' $origin; return } }
+    SendJson $s 200 ('{"ok":true,"promo":' + (ConvertTo-Json ([string]$pn) -Compress) + ',"folder":' + (ConvertTo-Json ([string]$d) -Compress) + ',"psds":' + (Psd-ListJson $d) + '}') $origin; return
   }
+  if ($req.method -eq 'POST' -and $path -eq '/psd') { Save-Psd $req $query $origin; return }
   if ($req.method -eq 'GET' -and $path -eq '/report') {
     $fin = Join-Path $vdir 'report.txt'; $pre = Join-Path (Join-Path $vdir 'preview') 'report.txt'
     $ft = Text-Of $fin; $pt = Text-Of $pre
@@ -229,6 +321,10 @@ function Handle($req) {
     try { $o = $req.body | ConvertFrom-Json } catch { $o = $null }
     $map = @{ folder = $here; export = (Join-Path $vdir 'export'); psd = (Join-Path $vdir 'psd'); preview = (Join-Path $vdir 'preview') }
     $what = if ($o) { [string]$o.what } else { '' }
+    if ($what -eq 'promo') {
+      $pd = Promo-Dir $o.promo
+      if ($pd) { New-Item -ItemType Directory -Force -Path $pd | Out-Null; $map.promo = $pd }
+    }
     if (-not $map.ContainsKey($what)) { SendJson $s 400 '{"ok":false,"why":"bad folder"}' $origin; return }
     $fp = $map[$what]
     if (-not (Test-Path -LiteralPath $fp)) { SendJson $s 200 '{"ok":false,"why":"none"}' $origin; return }
@@ -253,6 +349,8 @@ function Handle($req) {
   SendJson $s 404 '{"ok":false,"why":"no such path"}' $origin
 }
 
+if ($RunJob) { Invoke-Job $RunJob; exit 0 }   # Start-Next 가 띄운 실행 전용 모드 (웹 서버는 켜지 않음)
+
 $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
 try { $listener.Start() } catch {
   if ($Quiet) { Say "이미 켜져 있어서 새로 켜지 않았어요 (포트 $Port 사용 중)."; exit 0 }
@@ -271,7 +369,7 @@ Write-Host "배너 자동화 도우미 v$VERSION 가 켜졌어요. 이 창은 �
 Write-Host "  웹 대시보드  : https://osmu-banner.web.app  (이 PC에서 열기)"
 Write-Host "  연결 주소    : http://localhost:$Port  (이 PC 안에서만)"
 Write-Host "  다운로드 폴더: $dl  (로컬 b_dashboard.html 용, 예전처럼 지켜봐요)"
-Write-Host "  대표 PSD 폴더: $here"
+Write-Host "  대표 PSD 폴더: $(Join-Path $here 'master')\<기획전 이름>"
 if ($ps) { Write-Host "  포토샵       : $ps" } else { Write-Host '  포토샵       : 못 찾았어요 (C:\Program Files\Adobe\Adobe Photoshop ...). 작업을 받으면 오류로 알려 줘요.' }
 if ($missing.Count) { Write-Host ('  빠진 파일    : ' + ($missing -join ', ')) }
 Write-Host ''

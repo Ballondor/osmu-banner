@@ -84,6 +84,9 @@ app.bringToFront();
     if (!app.documents.length) { say('대표 배너 PSD를 먼저 열어 주세요.'); return; }
     var src = app.activeDocument;
     try { src.path; } catch (e) { say('PSD를 한 번 저장한 뒤 실행해 주세요.\n(결과 폴더를 PSD 옆에 만들어요)'); return; }
+    // PSD가 TestA/master/<기획전>/ 안에 있으면 결과는 TestA/variations 에 모음. 그 밖에는 예전처럼 PSD 옆
+    var BASE = src.path;
+    try { var up1 = src.path.parent; if (up1 && decodeURI(up1.name) == 'master' && new File(up1.parent + '/osmu_auto.jsx').exists) BASE = up1.parent; } catch (e) {}
 
     var saved = { ru: app.preferences.rulerUnits, tu: app.preferences.typeUnits, dd: app.displayDialogs };
     app.preferences.rulerUnits = Units.PIXELS;
@@ -198,7 +201,7 @@ app.bringToFront();
     app.displayDialogs = DialogModes.NO;
     var outs = [], openDocs = [];
     try {
-        var root = ensure(src.path + '/variations'), psdDir, expDir, repDir;
+        var root = ensure(BASE + '/variations'), psdDir, expDir, repDir;
         if (PREVIEW) { expDir = repDir = ensure(root + '/preview'); try { exportSource(expDir); } catch (e) { R.info.push('대표 원본 미리보기를 못 만들었어요: ' + e); } }
         else { psdDir = ensure(root + '/psd'); expDir = ensure(root + '/export'); repDir = root; }
         for (var s = 0; s < sizes.length; s++) {
@@ -617,7 +620,7 @@ app.bringToFront();
         // v0.9.2: 대시보드 찾기. PSD 폴더 → 한 칸 위 → 두 칸 위 순서로 b_dashboard*.html 을 찾음
         // (PSD가 하위 폴더에 있거나 "b_dashboard (1).html"처럼 이름이 바뀐 경우도 찾게)
         DASH_LOOKED = [];
-        var dash = null, pdir = src.path;
+        var dash = null, pdir = BASE;
         for (var up = 0; up < 3 && pdir && !dash; up++) {
             DASH_LOOKED.push(decodeURI(pdir.fsName));
             try {
@@ -629,7 +632,7 @@ app.bringToFront();
         }
         if (!dash) return f;
         // 대시보드가 PSD 폴더가 아닌 곳에 있으면, 그 옆 variations/ 에도 데이터 파일을 씀 (이미지 주소는 전체 경로)
-        if (String(dash.parent.fsName) != String(src.path.fsName)) {
+        if (String(dash.parent.fsName) != String(BASE.fsName)) {
             var vd = new Folder(dash.parent + '/variations'); if (!vd.exists) vd.create();
             var dj2 = new File(vd + '/osmu_review_data.js'); dj2.encoding = 'UTF-8'; dj2.open('w');
             dj2.write('window.OSMU_REVIEW={"prefix":' + jstr(prefix) + ',"t":' + new Date().getTime() + ',"when":' + jstr(new Date().toLocaleString()) + ',"files":[' + dabs.join(',') + ']};');
@@ -688,7 +691,7 @@ app.bringToFront();
     // 2단계용 OK 목록 찾기 (v0.9.3): 다운로드 폴더 등의 osmu_confirm_*.txt 중 이 대표(@가로x세로) 줄이 있는 것만 후보.
     // 프로모션명(대시보드 #prefix 줄 또는 파일 이름)이 지금 파일 이름 앞부분과 같은 것을 먼저, 그다음 가장 최근 것을 고름
     function loadConfirm(pf) {
-        var dirs = [Folder('~/Downloads'), Folder(Folder.myDocuments.parent + '/Downloads'), Folder(Folder.myDocuments + '/Downloads'), Folder(src.path + '/variations/preview')];
+        var dirs = [Folder('~/Downloads'), Folder(Folder.myDocuments.parent + '/Downloads'), Folder(Folder.myDocuments + '/Downloads'), Folder(BASE + '/variations/preview')];
         var all = [], seen = {}, tag = '@' + SW + 'x' + SH, want = String(pf || '').toLowerCase();
         for (var i = 0; i < dirs.length; i++) {
             try {
