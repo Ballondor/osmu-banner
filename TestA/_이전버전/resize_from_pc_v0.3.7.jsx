@@ -1,0 +1,488 @@
+﻿// resize_from_pc.jsx  (v0.3.7 · 대표 배너 1장 → 같은 비율의 다른 사이즈 자동 변형)
+// 사용법: 대표 배너 PSD를 연 상태에서 실행 → 사이즈 목록 확인 → 만들기
+//
+// 방식 1) 대표 배치 유지 (기본, 추천)
+//  - 디자이너가 비율 그룹마다(와이드·4:3·정사각 등) 대표 배너를 1장씩 직접 디자인
+//  - 스크립트는 각 레이어/그룹의 위치를 대표 배너 그대로 지키며 크기만 맞춤
+//    (왼쪽에 붙은 건 왼쪽에, 가운데는 가운데에, 오른쪽은 오른쪽에)
+//  - 규칙: 배경은 "배경" 그룹으로 묶기. 나머지 레이어 이름은 자유
+//  - 그룹을 꾸미는 넓게 퍼진 효과(빛·텍스쳐 등)는 이름 앞에 ~ 를 붙이기 (예: ~꾸밈)
+//    → 그룹 크기를 잴 때 빼고, 위치는 그룹과 함께 따라감
+//    (캔버스를 꽉 채우는 레이어는 배경으로 봄)
+//  - 비율이 조금 다르면 남는 공간만큼 요소를 최대 1.25배 더 키움 (겹치거나 잘리면 안 키움)
+//  - 대표 배너와 비율 차이가 크면(40% 넘게) 리포트에 "다른 대표 배너 추천"을 남김
+// 방식 2) 자동 재배치 (예전 방식)
+//  - 맨 위 그룹 텍스트 / 상품 / 뱃지 / 배경 을 정해진 자리로 옮김
+//
+// 공통
+//  - 원본은 건드리지 않음. 텍스트는 래스터화하지 않음 (폰트·편집 가능 유지)
+//  - 아트보드 없이 일반 캔버스여야 함
+//  - 배경은 꽉 채우기(비율 유지, 가장자리 잘림) 또는 늘리기(단색·그라데이션용)
+//  - 배경 처리 기본값: 안 자르고 맞춰 넣기 (배경+제품 합본용). 빈 곳은 배경 끝 1px 줄을 늘려 채움
+//    (늘린 부분은 줄무늬가 안 생기게 흐리게 하고 배경 결 노이즈를 입힘)
+//    배경 그룹 안 꾸밈(그룹·작은 레이어)은 가까운 가장자리 기준으로 따로 배치 (위에 매달린 장식은 위에)
+//  - 꽉 채우기를 고르면 자를 때 지킬 쪽 선택 가능
+//  - 대표 배너와 같은 크기는 그대로 저장
+//  - 사이즈 줄 끝에 png 를 쓰면 PNG로 저장 (예: App_Popup 800x800 png)
+//  - 결과: variations/psd (손보기용 PSD), variations/export (JPG/PNG), variations/report.txt
+#target photoshop
+app.bringToFront();
+
+(function () {
+    var CFG = { pad: 0.06, maxUp: 1.6, jpgQuality: 90 };
+    var ROLE = {
+        '텍스트': ['텍스트', '텍스트그룹', '카피', 'text', 'copy'],
+        '상품':   ['상품', '제품', 'product'],
+        '뱃지':   ['뱃지', '배지', '할인', 'badge'],
+        '배경':   ['배경', 'bg', 'background']
+    };
+    var DEFAULT_SIZES = 'Mall_PC 1920x800\nCRM_Kakao 800x400\nCRM_1 628x270';
+    var SAVE = new File(Folder.userData + '/osmu_variation_sizes.txt');
+    var R = { err: [], auto: [], info: [] };
+
+    var KEYMAP = {};
+    for (var k in ROLE) for (var a = 0; a < ROLE[k].length; a++) KEYMAP[ROLE[k][a].toLowerCase()] = k;
+
+    // ---------- 시작 전 점검 ----------
+    if (!app.documents.length) { alert('대표 배너 PSD를 먼저 열어 주세요.'); return; }
+    var src = app.activeDocument;
+    try { src.path; } catch (e) { alert('PSD를 한 번 저장한 뒤 실행해 주세요.\n(결과 폴더를 PSD 옆에 만들어요)'); return; }
+
+    var saved = { ru: app.preferences.rulerUnits, tu: app.preferences.typeUnits, dd: app.displayDialogs };
+    app.preferences.rulerUnits = Units.PIXELS;
+    app.preferences.typeUnits = TypeUnits.POINTS;
+
+    for (var i = 0; i < src.layers.length; i++) {
+        if (src.layers[i].typename == 'LayerSet' && isArtboard(src, src.layers[i])) {
+            restore();
+            alert('아트보드 안에 디자인이 있어요.\n레이어 > 아트보드 해제(그룹 해제) 후 일반 캔버스로 바꿔서 다시 실행해 주세요.');
+            return;
+        }
+    }
+    var found = rolesOf(src);
+    var roleList = [];
+    for (var r in ROLE) if (found[r]) roleList.push(r);
+
+    // ---------- 설정 창 ----------
+    var baseName = String(src.name).replace(/\.[^.]+$/, '');
+    var w = new Window('dialog', '대표 배너 → 사이즈 변형');
+    w.alignChildren = 'fill';
+    w.add('statictext', undefined, '대표 배너: ' + src.width.as('px') + ' x ' + src.height.as('px') + '   ·   배경 그룹: ' + (found['배경'] ? '있음' : '없음 (꽉 찬 레이어를 배경으로 봄)'));
+    var mg = w.add('group'); mg.add('statictext', undefined, '방식');
+    var md = mg.add('dropdownlist', undefined, ['대표 배치 유지 (위치 그대로, 크기만 맞춤)', '자동 재배치 (텍스트/상품/뱃지 그룹을 정해진 자리로)']);
+    md.selection = 0;
+    w.add('statictext', undefined, '파일 이름 앞부분 (대시보드 프로모션명과 같게 쓰면 결과를 바로 올릴 수 있어요)');
+    var nm = w.add('edittext', undefined, baseName); nm.characters = 36;
+    w.add('statictext', undefined, '만들 사이즈: 한 줄에 "채널이름 가로x세로"  또는 대시보드 [설정 복사] 내용을 그대로 붙여넣기');
+    var tx = w.add('edittext', undefined, readText(SAVE) || DEFAULT_SIZES, { multiline: true, scrolling: true });
+    tx.preferredSize = [460, 200];
+    var g = w.add('group'); g.add('statictext', undefined, '배경 처리');
+    var dd = g.add('dropdownlist', undefined, ['안 자르고 맞춰 넣기 (제품이 합쳐진 배경용 · 빈 곳은 배경 끝을 늘려 채움)', '꽉 채우기 (비율 유지, 가장자리 잘림)', '늘려서 채우기 (단색·그라데이션 배경용)']);
+    dd.selection = 0;
+    var cg = w.add('group'); cg.add('statictext', undefined, '꽉 채우기일 때 지킬 쪽');
+    var cp = cg.add('dropdownlist', undefined, ['가운데', '오른쪽 지키기 (왼쪽부터 자름)', '왼쪽 지키기 (오른쪽부터 자름)', '위 지키기 (아래부터 자름)', '아래 지키기 (위부터 자름)']);
+    cp.selection = 0;
+    var bt = w.add('group'); bt.alignment = 'right';
+    bt.add('button', undefined, '취소', { name: 'cancel' }); bt.add('button', undefined, '만들기', { name: 'ok' });
+    if (w.show() != 1) { restore(); return; }
+
+    var sizes = parseSizes(tx.text);
+    if (!sizes.length) { restore(); alert('사이즈를 읽지 못했어요. 예: PC_Main 1200x628'); return; }
+    writeText(SAVE, tx.text);
+    var prefix = safe(nm.text) || safe(baseName);
+    var BGMODE = ['fit', 'cover', 'stretch'][dd.selection.index];
+    var stretchBg = BGMODE == 'stretch';
+    var BGA = [[0.5, 0.5], [1, 0.5], [0, 0.5], [0.5, 0], [0.5, 1]][cp.selection.index];
+    var keepMode = md.selection.index == 0;
+    if (!keepMode && !(found['텍스트'] || found['상품'] || found['뱃지'])) {
+        restore();
+        alert('자동 재배치는 맨 위 그룹 이름이 텍스트 / 상품 / 뱃지 / 배경 이어야 해요.\n대표 배치 유지 방식을 쓰거나 그룹 이름을 바꿔 주세요.');
+        return;
+    }
+
+    // ---------- 실행 ----------
+    app.displayDialogs = DialogModes.NO;
+    var outs = [], openDocs = [];
+    try {
+        var root = ensure(src.path + '/variations'), psdDir = ensure(root + '/psd'), expDir = ensure(root + '/export');
+        for (var s = 0; s < sizes.length; s++) {
+            var S = sizes[s];
+            try { outs.push(makeSize(S)); }
+            catch (e) { R.err.push('[' + S.id + '] 만들기 실패: ' + e + (e.line ? ' (line ' + e.line + ')' : '')); closeExtra(); }
+        }
+        writeReport(root);
+        app.activeDocument = src;
+        alert('완료: ' + outs.length + '종 만들었어요\n\n확인 필요 ' + R.err.length + '건 · 자동 처리 ' + R.auto.length + '건\n결과: ' + decodeURI(root.fsName) + '\n자세한 내용은 variations/report.txt');
+    } catch (e) {
+        alert('예상 못 한 오류로 멈췄어요: ' + e + (e.line ? ' (line ' + e.line + ')' : '') + '\n이 문구를 그대로 전달해 주세요.');
+    } finally { restore(); }
+
+    // ---------- 사이즈 하나 만들기 ----------
+    function makeSize(S) {
+        var W = S.w, H = S.h, ratio = W / H;
+        app.activeDocument = src;
+        var d = src.duplicate(prefix + '_' + S.id, false);
+        openDocs.push(d);
+        app.activeDocument = d;
+        var W0 = d.width.as('px'), H0 = d.height.as('px');
+        // 잠긴 배경 레이어는 일반 레이어로 (캔버스를 바꿔도 잘리지 않게)
+        for (var i = 0; i < d.artLayers.length; i++) if (d.artLayers[i].isBackgroundLayer) { d.artLayers[i].isBackgroundLayer = false; }
+        var F = rolesOf(d), p = Math.round(CFG.pad * Math.min(W, H));
+        for (var u in F) { if (u == 'other') { for (var q = 0; q < F.other.length; q++) unlock(F.other[q]); } else unlock(F[u]); }
+        if (W == W0 && H == H0) { R.info.push('[' + S.id + '] 대표 배너와 같은 크기 → 배치 그대로 저장'); return saveOut(d, S); }
+        if (keepMode) { keepLayout(d, S, W0, H0, F); return saveOut(d, S); }
+        d.resizeCanvas(new UnitValue(W, 'px'), new UnitValue(H, 'px'), AnchorPosition.MIDDLECENTER);
+        var shape = ratio >= 1.45 ? 'wide' : ratio >= 1.12 ? 'r43' : 'square';
+
+        // 배경
+        if (F['배경']) { fitBg(F['배경'], S, W0, H0, W, H); extendBg(d, [F['배경']], S, W0, H0, W, H); }
+        else R.info.push('[' + S.id + '] 배경 그룹 없음 → 늘어난 캔버스는 투명/배경색으로 남음');
+        // 그 외 레이어는 배경처럼 비율대로 따라감
+        var s0 = Math.max(W / W0, H / H0);
+        for (var o = 0; o < F.other.length; o++) scaleAround(F.other[o], s0, W / 2, H / 2);
+
+        // 배치 상자 [left, top, right, bottom]
+        var T, P, B, bs;
+        if (shape == 'wide') {
+            T = [p, p, W * 0.52, H - p];
+            P = [W * 0.58, p, W - p, H - p];
+            bs = Math.min(H * 0.32, W * 0.16); B = [W * 0.56, p, W * 0.56 + bs, p + bs];
+        } else if (shape == 'r43') {
+            T = [p, p, W - p, H * 0.48];
+            P = [W * 0.42, H * 0.46, W - p, H - p];
+            bs = Math.min(W * 0.24, H * 0.3); B = [p, H - p - bs, p + bs, H - p];
+        } else {
+            T = [p, p, W - p, H * 0.44];
+            P = [W * 0.2, H * 0.47, W * 0.8, H - p];
+            bs = W * 0.22; B = [p, H - p - bs, p + bs, H - p];
+        }
+        fit(S, F['텍스트'], T, shape == 'wide' ? 'lc' : 'lt', '텍스트');
+        fit(S, F['상품'], P, 'cb', '상품');
+        fit(S, F['뱃지'], B, 'cc', '뱃지');
+
+        return saveOut(d, S);
+    }
+
+    // 저장: 손보기용 PSD + JPG/PNG
+    function saveOut(d, S) {
+        var W = S.w, H = S.h;
+        var base = prefix + '_' + safe(S.id) + '_' + W + 'x' + H;
+        var psd = new File(psdDir + '/' + base + '.psd');
+        d.saveAs(psd, new PhotoshopSaveOptions(), true);
+        var t = d.duplicate(base + '_tmp', true);
+        openDocs.push(t);
+        app.activeDocument = t;
+        if (t.mode != DocumentMode.RGB) t.changeMode(ChangeMode.RGB);
+        if (t.bitsPerChannel != BitsPerChannelType.EIGHT) t.bitsPerChannel = BitsPerChannelType.EIGHT;
+        var isPng = S.fmt == 'png';
+        var jpg = new File(expDir + '/' + base + (isPng ? '.png' : '.jpg')), opt = new ExportOptionsSaveForWeb();
+        if (isPng) { opt.format = SaveDocumentType.PNG; opt.PNG8 = false; opt.transparency = true; }
+        else { opt.format = SaveDocumentType.JPEG; opt.quality = CFG.jpgQuality; opt.optimized = true; }
+        t.exportDocument(jpg, ExportType.SAVEFORWEB, opt);
+        t.close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();
+        d.close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();
+        return { id: S.id, file: jpg, kb: Math.round(jpg.length / 1024) };
+    }
+
+    // ---------- 대표 배치 유지 ----------
+    function keepLayout(d, S, W0, H0, F) {
+        var W = S.w, H = S.h, sc = Math.min(W / W0, H / H0);
+        var r0 = W0 / H0, r1 = W / H, diff = Math.max(r1 / r0, r0 / r1);
+        if (diff > 1.4) R.err.push('[' + S.id + '] 대표 배너(' + W0 + 'x' + H0 + ')와 비율 차이가 커요 → 이 사이즈는 비율이 비슷한 다른 대표 배너에서 만드는 걸 추천');
+        // 배경과 나머지 나누기 (캔버스를 거의 꽉 채우는 레이어도 배경으로)
+        var bgs = [], items = [], k, L, b;
+        if (F['배경']) bgs.push(F['배경']);
+        var roles = ['텍스트', '상품', '뱃지'];
+        for (k = 0; k < roles.length; k++) if (F[roles[k]]) items.push(F[roles[k]]);
+        for (k = 0; k < F.other.length; k++) {
+            L = F.other[k]; b = bx(L);
+            if (b.w >= W0 * 0.95 && b.h >= H0 * 0.95) bgs.push(L); else items.push(L);
+        }
+        // 캔버스 바꾸기 전, 대표 배너 기준 위치 기록
+        var rec = [];
+        for (k = 0; k < items.length; k++) { b = bx(items[k]); if (b.w >= 1 && b.h >= 1) rec.push({ L: items[k], b: b }); }
+        // 비율이 조금 다르면 남는 공간이 생기니 요소를 조금 더 키워 봄 (최대 1.25배)
+        // 단, 캔버스 밖으로 나가거나 원래 안 겹치던 요소끼리 겹치면 키우지 않음
+        if (diff > 1.02 && rec.length) {
+            var boost = Math.min(1.25, Math.sqrt(diff)), tries = [boost, (1 + boost) / 2, 1];
+            for (var ti = 0; ti < tries.length; ti++) { if (planOk(rec, sc * tries[ti], W0, H0, W, H)) { sc = sc * tries[ti]; break; } }
+            if (sc > Math.min(W / W0, H / H0) * 1.01) R.info.push('[' + S.id + '] 비율 차이를 메우려고 요소를 ' + Math.round(sc / Math.min(W / W0, H / H0) * 100) + '% 더 키움');
+        }
+        // 맞춰 넣기: 배경 그룹 안에서 캔버스를 꽉 채우는 이미지 레이어(배경+제품 등)만 바닥에 맞추고,
+        // 꾸밈 그룹·작은 레이어는 가까운 가장자리 기준으로 따로 배치 (위에 매달린 장식은 위에 붙어 있게)
+        var bgBase = bgs, bgParts = [];
+        if (BGMODE == 'fit') {
+            bgBase = [];
+            for (k = 0; k < bgs.length; k++) {
+                if (bgs[k].typename != 'LayerSet') { bgBase.push(bgs[k]); continue; }
+                for (var ci = 0; ci < bgs[k].layers.length; ci++) {
+                    var C = bgs[k].layers[ci]; if (!C.visible) continue;
+                    b = bx(C); if (b.w < 1 || b.h < 1) continue;
+                    unlock(C);
+                    if (C.typename == 'ArtLayer' && b.w >= W0 * 0.95 && b.h >= H0 * 0.95) bgBase.push(C);
+                    else bgParts.push({ L: C, b: b });
+                }
+            }
+            if (!bgBase.length) { bgBase = bgs; bgParts = []; }
+        }
+        d.resizeCanvas(new UnitValue(W, 'px'), new UnitValue(H, 'px'), AnchorPosition.MIDDLECENTER);
+        // 배경: 새 캔버스에 맞추기
+        for (k = 0; k < bgBase.length; k++) {
+            fitBg(bgBase[k], S, W0, H0, W, H);
+        }
+        if (bgs.length) {
+            var hideParts = []; for (k = 0; k < bgParts.length; k++) hideParts.push(bgParts[k].L);
+            extendBg(d, bgs, S, W0, H0, W, H, hideParts);
+        }
+        var bsc = Math.min(W / W0, H / H0);
+        for (k = 0; k < bgParts.length; k++) {
+            var pb = boxAt(bgParts[k].b, bsc, W0, H0, W, H);
+            bgParts[k].L.resize(bsc * 100, bsc * 100, AnchorPosition.MIDDLECENTER);
+            var pc = bx(bgParts[k].L);
+            bgParts[k].L.translate(new UnitValue(pb.l - pc.l, 'px'), new UnitValue(pb.t - pc.t, 'px'));
+        }
+        if (!bgs.length) R.info.push('[' + S.id + '] 배경 그룹 없음 → 빈 곳은 투명/배경색으로 남음');
+        // 나머지: 크기는 sc배, 위치는 가까운 가장자리 기준으로 유지
+        for (k = 0; k < rec.length; k++) {
+            var nbx = boxAt(rec[k].b, sc, W0, H0, W, H);
+            if (Math.abs(sc - 1) > 0.005) rec[k].L.resize(sc * 100, sc * 100, AnchorPosition.MIDDLECENTER);
+            var c = bx(rec[k].L);
+            rec[k].L.translate(new UnitValue(nbx.l - c.l, 'px'), new UnitValue(nbx.t - c.t, 'px'));
+        }
+        if (sc < 0.5) R.auto.push('[' + S.id + '] 전체가 ' + Math.round(sc * 100) + '%로 줄어듦 → 작은 글씨가 읽히는지 확인');
+        if (sc > 1.15) R.auto.push('[' + S.id + '] 전체가 ' + Math.round(sc * 100) + '%로 커짐 → 상품 이미지가 흐려졌는지 확인');
+        if (rec.length && hasFxAny(rec)) R.auto.push('[' + S.id + '] 그림자·테두리 같은 레이어 스타일은 두께가 그대로예요 → 확인');
+    }
+    // 배경 맞추기: 레이어 크기가 아니라 "대표 배너 캔버스"를 기준으로 키우고 줄임
+    // (빛 효과처럼 캔버스 밖으로 삐져나온 부분이 있어도 배경이 작아지지 않게)
+    // resizeCanvas(가운데 기준) 다음에 불러야 함
+    function fitBg(L, S, W0, H0, W, H) {
+        var b = bx(L); if (b.w < 1 || b.h < 1) return;
+        var sx = W / W0, sy = H / H0, A = BGA;
+        if (BGMODE == 'cover') { sx = sy = Math.max(sx, sy); }
+        // 맞춰 넣기: 잘리지 않게 작은 쪽 배율. 위아래가 남으면 바닥에 붙이고, 양옆이 남으면 가운데
+        if (BGMODE == 'fit') { sx = sy = Math.min(sx, sy); A = (H - H0 * sy > 0.5) ? [0.5, 1] : [0.5, 0.5]; }
+        // 지킬 쪽의 대표 배너 캔버스 위치(px, py)가 새 캔버스의 같은 위치(tx, ty)로 오게
+        var px = (W - W0) / 2 + A[0] * W0, py = (H - H0) / 2 + A[1] * H0, tx = A[0] * W, ty = A[1] * H;
+        var mx = b.l + b.w / 2, my = b.t + b.h / 2;
+        L.resize(sx * 100, sy * 100, AnchorPosition.MIDDLECENTER);
+        L.translate(new UnitValue(tx - (mx + (px - mx) * sx), 'px'), new UnitValue(ty - (my + (py - my) * sy), 'px'));
+        if (BGMODE != 'stretch' && sx > 1.3) R.auto.push('[' + S.id + '] 배경을 ' + Math.round(sx * 100) + '%로 키움 → 사진 배경이면 흐려졌는지 확인');
+    }
+    // 맞춰 넣기 후 남는 빈 곳을 배경 끝 1px 줄을 늘려서 채움 (배경 그룹 바로 아래 새 레이어)
+    // 글씨·뱃지 등은 잠시 숨기고 배경만 보이는 상태에서 복사함
+    function extendBg(d, bgs, S, W0, H0, W, H, extraHide) {
+        if (BGMODE != 'fit') return;
+        var s = Math.min(W / W0, H / H0), gy = Math.round(H - H0 * s), gx = Math.round((W - W0 * s) / 2);
+        if (gy < 1 && gx < 1) return;
+        var hid = [], i, j, isBg;
+        for (i = 0; i < d.layers.length; i++) {
+            isBg = false; for (j = 0; j < bgs.length; j++) if (d.layers[i] == bgs[j]) isBg = true;
+            if (!isBg && d.layers[i].visible) { hid.push(d.layers[i]); d.layers[i].visible = false; }
+        }
+        if (extraHide) for (i = 0; i < extraHide.length; i++) if (extraHide[i].visible) { hid.push(extraHide[i]); extraHide[i].visible = false; }
+        var topBg = null;
+        for (i = 0; i < d.layers.length && !topBg; i++) for (j = 0; j < bgs.length; j++) if (d.layers[i] == bgs[j]) { topBg = bgs[j]; break; }
+        var made = [];
+        try {
+            if (gy >= 1) made.push(strip(d, [0, gy + 1, W, gy + 2], [0, 0, W, gy + 2], 0));
+            else {
+                made.push(strip(d, [gx + 1, 0, gx + 2, H], [0, 0, gx + 2, H], 90));
+                made.push(strip(d, [W - gx - 2, 0, W - gx - 1, H], [W - gx - 2, 0, W, H], 90));
+            }
+        } catch (e) { R.err.push('[' + S.id + '] 빈 곳 채우기 실패: ' + e + ' → 빈 곳을 직접 채워 주세요'); }
+        for (i = 0; i < hid.length; i++) hid[i].visible = true;
+        for (i = 0; i < made.length; i++) if (made[i] && topBg) made[i].move(topBg, ElementPlacement.PLACEAFTER);
+        if (made.length) R.info.push('[' + S.id + '] 배경을 안 자르고 맞춰 넣음 → ' + (gy >= 1 ? '위쪽 ' + gy + 'px' : '양옆 ' + gx + 'px씩') + '을 배경 끝을 늘려 채움 (레이어 "배경 늘림")');
+    }
+    // src 영역(1px 줄)을 보이는 그대로 복사해서 dst 영역 크기로 늘린 새 레이어
+    function strip(d, src, dst, blurAngle) {
+        d.selection.select([[src[0], src[1]], [src[2], src[1]], [src[2], src[3]], [src[0], src[3]]]);
+        d.selection.copy(true);
+        var L = d.paste();
+        d.selection.deselect();
+        L.name = '배경 늘림';
+        // 한 번에 너무 크게 늘리지 않도록 최대 10배씩 나눠서 늘림
+        for (var n = 0; n < 6; n++) {
+            var b = bx(L), fx = (dst[2] - dst[0]) / b.w, fy = (dst[3] - dst[1]) / b.h;
+            if (Math.abs(fx - 1) < 0.001 && Math.abs(fy - 1) < 0.001) break;
+            L.resize(Math.min(fx, 10) * 100, Math.min(fy, 10) * 100, AnchorPosition.TOPLEFT);
+        }
+        b = bx(L);
+        L.translate(new UnitValue(dst[0] - b.l, 'px'), new UnitValue(dst[1] - b.t, 'px'));
+        // 줄무늬 없애기: 늘린 방향과 직각으로 흐리게 + 배경 결(노이즈) 살짝 입히기
+        try {
+            d.activeLayer = L; L.transparentPixelsLocked = true;
+            L.applyMotionBlur(blurAngle, 40);
+            L.applyAddNoise(2, NoiseDistribution.GAUSSIAN, true);
+            L.transparentPixelsLocked = false;
+        } catch (e) {}
+        return L;
+    }
+    // 앞쪽 여백 a, 뒤쪽 여백 z (대표 배너 기준) → 새 시작 위치
+    function anchor(a, z, len0, len1, n, sc) {
+        if (Math.abs(a - z) < len0 * 0.05) return (len1 - n) / 2;       // 가운데 정렬
+        var v = a <= z ? a * sc : len1 - z * sc - n;                     // 가까운 쪽 가장자리 기준
+        // 캔버스 밖으로 나가지 않게 (원래부터 잘려 있던 건 그대로)
+        if (a >= 0 && v < 0) v = 0;
+        if (z >= 0 && v + n > len1) v = len1 - n;
+        return v;
+    }
+    function boxAt(o, sc, W0, H0, W, H) {
+        var nw = o.w * sc, nh = o.h * sc;
+        var x = anchor(o.l, W0 - o.l - o.w, W0, W, nw, sc), y = anchor(o.t, H0 - o.t - o.h, H0, H, nh, sc);
+        return { l: x, t: y, w: nw, h: nh };
+    }
+    function overlap(a, b) { return a.l < b.l + b.w && b.l < a.l + a.w && a.t < b.t + b.h && b.t < a.t + a.h; }
+    function planOk(rec, sc, W0, H0, W, H) {
+        var nb = [];
+        for (var i = 0; i < rec.length; i++) {
+            var o = rec[i].b, n = boxAt(o, sc, W0, H0, W, H);
+            var inside0 = o.l >= 0 && o.t >= 0 && o.l + o.w <= W0 && o.t + o.h <= H0;
+            if (inside0 && (n.w > W || n.h > H)) return false;
+            nb.push(n);
+        }
+        for (var a = 0; a < rec.length; a++) for (var b = a + 1; b < rec.length; b++)
+            if (!overlap(rec[a].b, rec[b].b) && overlap(nb[a], nb[b])) return false;
+        return true;
+    }
+    function hasFxAny(rec) { for (var i = 0; i < rec.length; i++) if (hasFx(rec[i].L)) return true; return false; }
+
+    // 그룹을 상자 안에 맞춰 넣기 (비율 유지, 최대 CFG.maxUp배까지만 키움)
+    function fit(S, L, box, align, label) {
+        if (!L) return;
+        var b = bx(L);
+        if (b.w < 1 || b.h < 1) { R.info.push('[' + S.id + '] ' + label + ' 그룹이 비어 있음'); return; }
+        var bw = box[2] - box[0], bh = box[3] - box[1];
+        var sc = Math.min(bw / b.w, bh / b.h);
+        if (sc > CFG.maxUp) sc = CFG.maxUp;
+        if (Math.abs(sc - 1) > 0.005) {
+            L.resize(sc * 100, sc * 100, AnchorPosition.MIDDLECENTER);
+            if (hasFx(L)) R.auto.push('[' + S.id + '] ' + label + '에 그림자·테두리 같은 레이어 스타일이 있어요 → 크기는 그대로라 두께 확인');
+        }
+        if (sc < 0.6) R.auto.push('[' + S.id + '] ' + label + ' ' + Math.round(sc * 100) + '%로 작아짐 → 읽히는지 확인');
+        if (label == '상품' && sc > 1.15) R.auto.push('[' + S.id + '] 상품 ' + Math.round(sc * 100) + '%로 커짐 → 일반 이미지면 흐려졌는지 확인');
+        place(L, box, align);
+    }
+    function place(L, box, align) {
+        var b = bx(L), x, y;
+        var bw = box[2] - box[0], bh = box[3] - box[1];
+        if (align.charAt(0) == 'l') x = box[0]; else x = box[0] + (bw - b.w) / 2;
+        if (align.charAt(1) == 't') y = box[1]; else if (align.charAt(1) == 'b') y = box[3] - b.h; else y = box[1] + (bh - b.h) / 2;
+        L.translate(new UnitValue(x - b.l, 'px'), new UnitValue(y - b.t, 'px'));
+    }
+    function scaleAround(L, sc, cx, cy) {
+        var b = bx(L); if (b.w < 1 || b.h < 1) return;
+        var mx = b.l + b.w / 2, my = b.t + b.h / 2;
+        L.resize(sc * 100, sc * 100, AnchorPosition.MIDDLECENTER);
+        var tx = cx + (mx - cx) * sc - mx, ty = cy + (my - cy) * sc - my;
+        L.translate(new UnitValue(tx, 'px'), new UnitValue(ty, 'px'));
+    }
+
+    // ---------- 역할 찾기 ----------
+    function rolesOf(doc) {
+        var F = { other: [] };
+        for (var i = 0; i < doc.layers.length; i++) {
+            var L = doc.layers[i], key = KEYMAP[String(L.name).replace(/^\s*#/, '').replace(/\s+/g, '').toLowerCase()];
+            if (key && !F[key]) F[key] = L;
+            else if (key) { F.other.push(L); if (doc == src && !L.isBackgroundLayer) R.err.push('같은 역할 이름이 또 있어요: "' + L.name + '" → 배경처럼 처리'); }
+            else { F.other.push(L); if (doc == src) R.info.push('"' + L.name + '" 레이어: 대표 배치 유지에서는 제자리 유지, 자동 재배치에서는 배경처럼 따라감'); }
+        }
+        return F;
+    }
+
+    // ---------- 사이즈 목록 읽기 ----------
+    function parseSizes(s) {
+        var out = [], seen = {}, objs = s.match(/\{[^{}]*\}/g), m, i;
+        if (objs) {
+            for (i = 0; i < objs.length; i++) {
+                var id = objs[i].match(/"id"\s*:\s*"([^"]*)"/), ww = objs[i].match(/"w"\s*:\s*(\d+)/), hh = objs[i].match(/"h"\s*:\s*(\d+)/);
+                if (/"on"\s*:\s*false/.test(objs[i])) continue;
+                var ff = objs[i].match(/"(?:fmt|format)"\s*:\s*"(\w+)"/);
+                if (id && ww && hh) add(id[1], +ww[1], +hh[1], ff && ff[1]);
+            }
+        } else {
+            var lines = s.split(/[\r\n]+/);
+            for (i = 0; i < lines.length; i++) {
+                m = lines[i].match(/^\s*(\S+)\s+(\d+)\s*[xX×*]\s*(\d+)(?:\s+(png|jpg|jpeg))?/i);
+                if (m) add(m[1], +m[2], +m[3], m[4]);
+            }
+        }
+        function add(id, w, h, fmt) {
+            if (!w || !h) return; var n = id.toLowerCase();
+            if (seen[n]) { R.err.push('채널 이름이 겹쳐요: ' + id + ' → 첫 번째 것만 사용'); return; }
+            seen[n] = 1; out.push({ id: id, w: w, h: h, fmt: String(fmt || 'jpg').toLowerCase() == 'png' ? 'png' : 'jpg' });
+        }
+        return out;
+    }
+
+    // ---------- 리포트 (대시보드에 그대로 붙여넣기 가능) ----------
+    function writeReport(dir) {
+        var f = new File(dir + '/report.txt'); f.encoding = 'UTF-8'; f.open('w');
+        f.writeln(prefix + ' 사이즈 변형 리포트   ' + new Date().toLocaleString());
+        f.writeln('내보낸 파일 ' + outs.length + '종');
+        for (var i = 0; i < outs.length; i++) f.writeln('  - ' + outs[i].file.name + '  ' + outs[i].kb + 'KB');
+        sec('확인 필요', R.err); sec('자동 처리됨 (확인만)', R.auto); sec('참고', R.info);
+        f.close();
+        function sec(t, a) { f.writeln(''); f.writeln('■ ' + t + ' ' + a.length + '건'); for (var j = 0; j < a.length; j++) f.writeln('  ' + a[j]); }
+    }
+
+    // ---------- 유틸 ----------
+    // 그룹 크기 재기: 이름이 ~ 로 시작하는 레이어(꾸밈 효과 등)는 빼고 잼. 그 레이어도 그룹과 함께 움직임
+    function bx(L) {
+        var u = L.typename == 'LayerSet' ? unionBox(L) : null;
+        if (u) return u;
+        var b = L.bounds, l = b[0].as('px'), t = b[1].as('px'); return { l: l, t: t, w: b[2].as('px') - l, h: b[3].as('px') - t };
+    }
+    function isDeco(L) { return /^\s*~/.test(String(L.name)); }
+    function unionBox(S) {
+        var u = null, skipped = false;
+        (function walk(G) {
+            for (var i = 0; i < G.layers.length; i++) {
+                var c = G.layers[i];
+                if (isDeco(c)) { skipped = true; continue; }
+                if (c.typename == 'LayerSet') { walk(c); continue; }
+                var b = c.bounds, l = b[0].as('px'), t = b[1].as('px'), r = b[2].as('px'), d = b[3].as('px');
+                if (r - l < 1 || d - t < 1) continue;
+                if (!u) u = { l: l, t: t, r: r, d: d };
+                else { u.l = Math.min(u.l, l); u.t = Math.min(u.t, t); u.r = Math.max(u.r, r); u.d = Math.max(u.d, d); }
+            }
+        })(S);
+        if (!skipped || !u) return null;
+        return { l: u.l, t: u.t, w: u.r - u.l, h: u.d - u.t };
+    }
+    function safe(s) { return String(s).replace(/^\s+|\s+$/g, '').replace(/[\\\/:*?"<>|\s]+/g, '_'); }
+    function ensure(p) { var d = new Folder(p); if (!d.exists) d.create(); return d; }
+    function readText(f) { try { if (!f.exists) return ''; f.encoding = 'UTF-8'; f.open('r'); var s = f.read(); f.close(); return s; } catch (e) { return ''; } }
+    function writeText(f, s) { try { f.encoding = 'UTF-8'; f.open('w'); f.write(s); f.close(); } catch (e) {} }
+    function restore() { app.preferences.rulerUnits = saved.ru; app.preferences.typeUnits = saved.tu; app.displayDialogs = saved.dd; }
+    // 이번 실행에서 만든 복제본만 닫기 (원본 PSD는 절대 닫지 않음)
+    function closeExtra() { while (openDocs.length) { var x = openDocs.pop(); try { x.close(SaveOptions.DONOTSAVECHANGES); } catch (e) {} } }
+    function unlock(L) { try { if (L.allLocked) L.allLocked = false; } catch (e) {} try { if (L.typename == 'ArtLayer' && L.positionLocked) L.positionLocked = false; } catch (e) {} }
+    function hasFx(L) {
+        try {
+            if (L.typename == 'ArtLayer') return layerHasFx(L);
+            for (var i = 0; i < L.artLayers.length; i++) if (layerHasFx(L.artLayers[i])) return true;
+            for (var j = 0; j < L.layerSets.length; j++) if (hasFx(L.layerSets[j])) return true;
+        } catch (e) {}
+        return false;
+    }
+    function layerHasFx(L) {
+        try {
+            app.activeDocument.activeLayer = L;
+            var ref = new ActionReference();
+            ref.putEnumerated(charIDToTypeID('Lyr '), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+            var d = executeActionGet(ref), k = stringIDToTypeID('layerEffects');
+            return d.hasKey(k);
+        } catch (e) { return false; }
+    }
+    function isArtboard(doc, set) {
+        try {
+            doc.activeLayer = set;
+            var ref = new ActionReference();
+            ref.putEnumerated(charIDToTypeID('Lyr '), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+            var d = executeActionGet(ref), k = stringIDToTypeID('artboardEnabled');
+            return d.hasKey(k) && d.getBoolean(k);
+        } catch (e) { return false; }
+    }
+})();

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>미리보기 확인</title>
+<style>
+:root{color-scheme:light;--acc:#c2410c;--line:#e7e2dc;--sub:#62594f;--soft:#f7f4f0;--red:#b3261e;--grn:#2f7d32}
+*{box-sizing:border-box;min-width:0}body{margin:0;font:16px/1.5 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#17140f;background:#fff}
+header{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid var(--line);padding:14px max(3vw,16px)}
+h1{font-size:26px;margin:0 0 2px}.sub{color:var(--sub);font-size:14px;margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:10px}
+.kpi{font-size:14px;color:var(--sub)}.kpi b{font-size:22px;color:#17140f;margin-right:3px}
+button{font:inherit;font-size:15px;min-height:42px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.on{outline:3px solid var(--acc);outline-offset:1px}
+main{padding:16px max(3vw,16px) 60px;display:grid;gap:18px}
+.ch{border:1px solid var(--line);border-radius:14px;padding:14px}.ch.ok{border-color:var(--grn)}.ch.fix{border-color:var(--red)}
+.ch h2{font-size:18px;margin:0}.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}
+.pill{font-size:13px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--soft);color:var(--sub)}
+.ok .pill{background:#e8f5e9;color:var(--grn)}.fix .pill{background:#fdecea;color:var(--red)}
+.vers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),460px));gap:14px;margin-top:10px}
+.ver{border-radius:10px;background:var(--soft);padding:10px}.ver.sel{outline:3px solid var(--grn)}
+.ver img{display:block;max-width:100%;max-height:300px;width:auto;height:auto;margin:0 auto;background:#ddd;border-radius:6px;cursor:zoom-in}
+.ver .top{margin-top:8px}.sm{font-size:13px;color:var(--sub)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.msg{font-size:14px;margin-top:6px;color:var(--grn);min-height:20px}.msg.e{color:var(--red)}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#zoom img{max-width:96vw;max-height:94vh}
+#origs{display:flex;flex-wrap:wrap;gap:16px;margin-top:8px}.orig{background:var(--soft);border-radius:10px;padding:10px}.orig img{display:block;max-height:220px;max-width:100%;border-radius:6px;cursor:zoom-in}
+.pair{display:flex;gap:10px;align-items:flex-start}.pair .mini{flex:none;width:30%;max-width:150px}.pair .mini img{max-height:120px;opacity:.95}.pair .mini .sm{font-size:12px}.pair .big{flex:1}
+.grp{display:grid;gap:14px;padding-top:6px}.gh{font-size:21px;margin:8px 0 0;padding-top:12px;border-top:2px solid #17140f}.origrow{display:flex;flex-wrap:wrap;gap:14px}.ch h3{font-size:17px;margin:0}
+pre{background:var(--soft);padding:10px;border-radius:8px;font-size:13px;white-space:pre-wrap}
+</style></head><body>
+<header><h1>미리보기 확인</h1><p class="sub" id="meta"></p>
+<div class="bar"><div class="kpi" id="kpi" style="display:flex;gap:16px;flex-wrap:wrap"></div>
+<button class="pri" id="go">2단계로 넘기기 (OK 목록 저장)</button><button id="all">나머지 모두 OK</button><button id="reset">표시 지우기</button></div>
+<p class="msg" id="msg"></p></header>
+<section style="padding:14px max(3vw,16px) 0"><p class="sm" style="margin:0">그룹마다 맨 위에 직접 디자인한 대표 원본이 있고, 아래에 변형 사이즈가 있어요. 각 버전 왼쪽 작은 그림이 그 버전을 만든 대표 원본이에요.</p><div id="origs" hidden></div></section>
+<main id="list"></main>
+<section style="padding:0 max(3vw,16px) 40px"><p class="sm">이미지를 누르면 크게 보여요. 이 화면은 포토샵 스크립트가 1단계 미리보기를 끝낼 때마다 새로 만들어요. 같은 사이즈를 다른 대표로도 만들면 버전이 나란히 나와요.</p><pre id="out"></pre></section>
+<div id="zoom"><img id="zimg" alt="크게 보기"></div>
+<script>const D={"prefix":"YearEnd2026","when":"수요일, 12월 16 2026 09:56:49","t":1797382609095,"items":[{"id":"CRM_1","w":628,"h":270,"from":"1920x800","kind":"pv","file":"YearEnd2026_CRM_1_628x270__1920x800.jpg","at":"12/16 09:48","ms":1797382122000},{"id":"CRM_2","w":628,"h":380,"from":"800x600","kind":"pv","file":"YearEnd2026_CRM_2_628x380__800x600.jpg","at":"12/16 09:49","ms":1797382165000},{"id":"CRM_Kakao","w":800,"h":400,"from":"1920x800","kind":"pv","file":"YearEnd2026_CRM_Kakao_800x400__1920x800.jpg","at":"12/16 09:48","ms":1797382097000},{"id":"SmartStore_M","w":750,"h":600,"from":"800x600","kind":"pv","file":"YearEnd2026_SmartStore_M_750x600__800x600.jpg","at":"12/16 09:49","ms":1797382145000},{"id":"CRM_1","w":628,"h":270,"from":"1920x800","kind":"pv","file":"YearEnd_CRM_1_628x270__1920x800.jpg","at":"12/15 17:36","ms":1797323765000},{"id":"CRM_2","w":628,"h":380,"from":"800x600","kind":"pv","file":"YearEnd_CRM_2_628x380__800x600.jpg","at":"12/15 16:37","ms":1797320267000},{"id":"CRM_Kakao","w":800,"h":400,"from":"1920x800","kind":"pv","file":"YearEnd_CRM_Kakao_800x400__1920x800.jpg","at":"12/15 17:35","ms":1797323731000},{"id":"Mall_PC","w":1920,"h":800,"from":"1920x800","kind":"pv","file":"YearEnd_Mall_PC_1920x800__1920x800.jpg","at":"12/15 15:28","ms":1797316127000},{"id":"SmartStore_M","w":750,"h":600,"from":"800x600","kind":"pv","file":"YearEnd_SmartStore_M_750x600__800x600.jpg","at":"12/15 16:37","ms":1797320241000},{"id":"CRM_1","w":628,"h":270,"from":"1920x800","kind":"pv","file":"YearEnd__CRM_1_628x270__1920x800.jpg","at":"12/15 14:33","ms":1797312828000},{"id":"CRM_Kakao","w":800,"h":400,"from":"1920x800","kind":"pv","file":"YearEnd__CRM_Kakao_800x400__1920x800.jpg","at":"12/15 14:33","ms":1797312803000},{"id":"Mall_PC","w":1920,"h":800,"from":"1920x800","kind":"pv","file":"YearEnd__Mall_PC_1920x800__1920x800.jpg","at":"12/15 14:32","ms":1797312775000},{"id":"CRM_1","w":628,"h":270,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_CRM_1_628x270.jpg","at":"12/16 09:55","ms":1797382553000},{"id":"CRM_2","w":628,"h":380,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_CRM_2_628x380.jpg","at":"12/16 09:56","ms":1797382607000},{"id":"CRM_3","w":800,"h":600,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_CRM_3_800x600.jpg","at":"12/16 09:56","ms":1797382562000},{"id":"CRM_Kakao","w":800,"h":400,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_CRM_Kakao_800x400.jpg","at":"12/16 09:55","ms":1797382525000},{"id":"Mall_M","w":980,"h":950,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_Mall_M_980x950.jpg","at":"12/16 09:55","ms":1797382557000},{"id":"Mall_PC","w":1920,"h":800,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_Mall_PC_1920x800.jpg","at":"12/16 09:54","ms":1797382495000},{"id":"SmartStore_M","w":750,"h":600,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd2026_SmartStore_M_750x600.jpg","at":"12/16 09:56","ms":1797382584000},{"id":"CRM_1","w":628,"h":270,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_CRM_1_628x270.jpg","at":"12/15 19:09","ms":1797329362000},{"id":"CRM_2","w":628,"h":380,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_CRM_2_628x380.jpg","at":"12/15 19:10","ms":1797329435000},{"id":"CRM_3","w":800,"h":600,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_CRM_3_800x600.jpg","at":"12/15 19:09","ms":1797329389000},{"id":"CRM_Kakao","w":800,"h":400,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_CRM_Kakao_800x400.jpg","at":"12/15 19:08","ms":1797329331000},{"id":"Mall_M","w":980,"h":950,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_Mall_M_980x950.jpg","at":"12/15 19:23","ms":1797330214000},{"id":"Mall_PC","w":1920,"h":800,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_Mall_PC_1920x800.jpg","at":"12/15 19:08","ms":1797329300000},{"id":"SmartStore_M","w":750,"h":600,"from":"","kind":"final","file":"file:///C:/Users/User/Documents/Claude/Projects_2/TestA/variations/export/YearEnd_SmartStore_M_750x600.jpg","at":"12/15 19:10","ms":1797329412000}],"srcs":{"1920x800":"YearEnd2026__src_1920x800.jpg","800x600":"YearEnd2026__src_800x600.jpg"}};
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const K='osmuReview_'+D.prefix;
+let st={};try{st=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};
+const grp=(w,h)=>{const r=w/h;return r>=1.8?'w':r>=1.2?'m':r>=.85?'s':'t'};
+const GN={w:'와이드',m:'가로',s:'정사각',t:'세로'};
+const S=D.srcs||{};
+const KN={pv:'미리보기',old:'이전 미리보기',final:'확정본 (export)'};
+const chs=[];
+D.items.slice().sort((a,b)=>b.ms-a.ms).forEach(it=>{let c=chs.find(x=>x.id===it.id&&x.w===it.w&&x.h===it.h);if(!c){c={id:it.id,w:it.w,h:it.h,vers:[]};chs.push(c)}
+  if(!c.vers.some(v=>v.kind===it.kind&&v.from===it.from))c.vers.push(it)});
+chs.forEach(c=>{const hv=c.vers.find(v=>v.from&&grp(...v.from.split('x').map(Number))===grp(c.w,c.h));c.home=hv?hv.from:(c.vers.find(v=>v.from)||{}).from||'';
+  const ord={pv:0,old:1,final:2};c.vers.sort((a,b)=>(ord[a.kind]-ord[b.kind])||(a.from===c.home?-1:b.from===c.home?1:0))});
+const reps=[...new Set(D.items.map(i=>i.from).filter(Boolean).concat(Object.keys(S)))];
+const okOf=c=>st[c.id+'_'+c.w+'x'+c.h];
+/* 대표 정보가 없는 예전 결과: 같은 그룹 대표가 하나뿐이면 그 대표에서 만든 걸로 봄 */
+chs.forEach(c=>{const g=grp(c.w,c.h),cand=reps.filter(r=>grp(...r.split('x').map(Number))===g);c.vers.forEach(v=>{if(!v.from&&cand.length===1)v.guess=cand[0]})});
+const src=v=>v.from||v.guess||'';
+function verHTML(c,v,d){const f=src(v),key=c.id+'_'+c.w+'x'+c.h,n=c.vers.length;
+  const sel=d.s==='ok'&&(v.kind==='final'?d.keep&&d.file===v.file:!d.keep&&d.from===f&&d.file===v.file);
+  const btn=v.kind==='final'?`<button class="pri" data-keep="${esc(key)}" data-file="${esc(v.file)}">이 확정본 그대로 쓰기</button>`:f?`<button class="pri" data-ok="${esc(key)}" data-from="${esc(f)}" data-file="${esc(v.file)}">${n>1?'이 버전으로 OK':'OK'}</button>`:'';
+  return `<div class="ver ${sel?'sel':''}"><div class="pair">${f&&S[f]?`<div class="mini"><img src="${esc(S[f])}" alt="${esc(f)} 대표 원본" data-z="${esc(S[f])}"><div class="sm">원본 ${esc(f)}</div></div>`:''}<div class="big"><img src="${esc(v.file)}" alt="${esc(c.id)} ${esc(KN[v.kind])}" data-z="${esc(v.file)}"></div></div>
+   <div class="top"><span class="sm">${esc(KN[v.kind])}${f?` · ${esc(f)} 대표에서${v.guess?' (추정)':''}`:''}${f&&f===c.home?' (기본)':''} · ${esc(v.at)}</span>${btn}</div>
+   ${!f&&v.kind!=='final'?'<div class="sm">어느 대표에서 만들었는지 몰라서 고를 수 없어요. 다시 1단계로 만들면 고를 수 있어요.</div>':''}</div>`}
+function render(){
+  const ok=chs.filter(c=>okOf(c)&&okOf(c).s==='ok').length,fix=chs.filter(c=>okOf(c)&&okOf(c).s==='fix').length;
+  $('kpi').innerHTML=`<span><b>${chs.length}</b>사이즈</span><span><b style="color:var(--grn)">${ok}</b>OK</span><span><b style="color:var(--red)">${fix}</b>수정 필요</span><span><b>${chs.length-ok-fix}</b>아직 안 봄</span>`;
+  $('origs').innerHTML='';
+  const gs=['w','m','s','t'].filter(g=>chs.some(c=>grp(c.w,c.h)===g)||Object.keys(S).some(k=>grp(...k.split('x').map(Number))===g));
+  $('list').innerHTML=gs.map(g=>{const os=Object.keys(S).filter(k=>grp(...k.split('x').map(Number))===g),cs=chs.filter(c=>grp(c.w,c.h)===g);
+    return `<section class="grp"><h2 class="gh">${GN[g]} 그룹</h2>
+     <div class="origrow">${os.map(k=>`<div class="orig"><img src="${esc(S[k])}" alt="${esc(k)} 대표 원본" data-z="${esc(S[k])}"><div class="sm" style="margin-top:6px">직접 디자인 · ${GN[g]} 대표 ${esc(k)}</div></div>`).join('')||'<p class="sm">이 그룹 대표 원본 이미지가 없어요. 그 대표 PSD로 1단계를 돌리면 생겨요.</p>'}</div>
+     ${cs.map(c=>{const d=okOf(c)||{},cls=d.s==='ok'?'ok':d.s==='fix'?'fix':'';
+      return `<div class="ch ${cls}"><div class="top"><h3>${esc(c.id)} <span class="sm">${c.w}×${c.h}</span></h3><span class="pill">${d.s==='ok'?(d.keep?'기존 확정본 사용':esc(d.from)+' 대표 버전 OK'):d.s==='fix'?'수정 필요':'확인 전'}</span></div>
+       <div class="vers">${c.vers.map(v=>verHTML(c,v,d)).join('')}</div>
+       <div class="row"><button data-fix="${esc(c.id+'_'+c.w+'x'+c.h)}">수정 필요</button>${reps.filter(r=>!c.vers.some(v=>v.kind==='pv'&&v.from===r)).map(r=>`<button data-alt="${esc(c.id)} ${c.w}x${c.h}" data-r="${esc(r)}">${esc(r)} 대표로도 만들어 보기</button>`).join('')}</div></div>`}).join('')}</section>`}).join('')||'<p>미리보기 이미지가 없어요.</p>';
+}
+function confirmText(){return chs.filter(c=>okOf(c)&&okOf(c).s==='ok'&&!okOf(c).keep).map(c=>`${c.id} ${c.w}x${c.h} @${okOf(c).from}`).join('\n')}
+const keepList=()=>chs.filter(c=>okOf(c)&&okOf(c).s==='ok'&&okOf(c).keep).map(c=>c.id+' '+c.w+'x'+c.h);
+const say=(m,e)=>{$('msg').textContent=m;$('msg').className='msg'+(e?' e':'')};
+document.addEventListener('click',async e=>{const t=e.target;
+  if(t.dataset.z){$('zimg').src=t.dataset.z;$('zoom').style.display='flex';return}
+  if(t.closest('#zoom')){$('zoom').style.display='none';return}
+  if(t.dataset.ok){st[t.dataset.ok]={s:'ok',from:t.dataset.from,file:t.dataset.file};save();render();return}
+  if(t.dataset.keep){st[t.dataset.keep]={s:'ok',keep:true,file:t.dataset.file};save();render();return}
+  if(t.dataset.fix){st[t.dataset.fix]={s:'fix'};save();render();return}
+  if(t.dataset.alt){const line=t.dataset.alt;try{await navigator.clipboard.writeText(line)}catch(_){}
+    say(`"${line}" 를 복사했어요. ${t.dataset.r} 대표 PSD에서 스크립트를 열고 1단계 사이즈 칸 맨 아래에 붙여 넣어 실행하면, 이 화면에 두 버전이 나란히 나와요.`);return}
+  if(t.id==='all'){chs.forEach(c=>{if(okOf(c))return;const v=c.vers.find(x=>x.kind!=='final'&&src(x)===c.home)||c.vers.find(x=>x.kind!=='final'&&src(x));if(v)st[c.id+'_'+c.w+'x'+c.h]={s:'ok',from:src(v),file:v.file}});save();render();return}
+  if(t.id==='go'){const txt=confirmText(),kp=keepList();if(!txt){say(kp.length?`새로 만들 사이즈가 없어요. 기존 확정본을 쓰는 사이즈: ${kp.join(', ')}`:'OK한 사이즈가 없어요.',!kp.length);return}
+    try{await navigator.clipboard.writeText(txt)}catch(_){}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='osmu_confirm_'+D.prefix+'.txt';document.body.appendChild(a);a.click();a.remove();
+    $('out').textContent=txt+(kp.length?'\n\n(기존 확정본 그대로 씀: '+kp.join(', ')+')':'');
+    say('2단계 목록을 저장했어요 (다운로드 폴더). 포토샵에서 대표 PSD를 열고 스크립트를 실행한 뒤 "만들 것"을 2단계 확정으로 바꾸면 이 목록을 자동으로 불러와요. 대표가 여러 개면 대표 PSD마다 한 번씩 실행해 주세요.');return}
+  if(t.id==='reset'){st={};save();render();say('표시를 모두 지웠어요.')}
+});
+$('meta').textContent=`${D.prefix} · ${D.when} 기준 · 이미지 ${D.items.length}장 (미리보기 + 확정본)`;
+render();
+}</script></body></html>

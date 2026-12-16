@@ -1,0 +1,592 @@
+﻿// resize_from_pc.jsx  (v0.7 · 대표 배너 1장 → 같은 비율의 다른 사이즈 자동 변형)
+// 사용법: 대표 배너 PSD를 연 상태에서 실행 → 사이즈 목록 확인 → 만들기
+//
+// 방식 1) 대표 배치 유지 (기본, 추천)
+//  - 디자이너가 비율 그룹마다(와이드·4:3·정사각 등) 대표 배너를 1장씩 직접 디자인
+//  - 스크립트는 각 레이어/그룹의 위치를 대표 배너 그대로 지키며 크기만 맞춤
+//    (왼쪽에 붙은 건 왼쪽에, 가운데는 가운데에, 오른쪽은 오른쪽에)
+//  - 규칙: 배경은 "배경" 그룹으로 묶기. 나머지 레이어 이름은 자유
+//  - 그룹을 꾸미는 넓게 퍼진 효과(빛·텍스쳐 등)는 이름 앞에 ~ 를 붙이기 (예: ~꾸밈)
+//    → 그룹 크기를 잴 때 빼고, 위치는 그룹과 함께 따라감
+//    (캔버스를 꽉 채우는 레이어는 배경으로 봄)
+//  - 비율이 조금 다르면 남는 공간만큼 요소를 최대 1.25배 더 키움 (겹치거나 잘리면 안 키움)
+//  - 대표 배너와 비율 차이가 크면(40% 넘게) 리포트에 "다른 대표 배너 추천"을 남김
+// 방식 2) 자동 재배치 (예전 방식)
+//  - 맨 위 그룹 텍스트 / 상품 / 뱃지 / 배경 을 정해진 자리로 옮김
+//
+// 공통
+//  - 원본은 건드리지 않음. 텍스트는 래스터화하지 않음 (폰트·편집 가능 유지)
+//  - 아트보드 없이 일반 캔버스여야 함
+//  - 배경은 꽉 채우기(비율 유지, 가장자리 잘림) 또는 늘리기(단색·그라데이션용)
+//  - 배경 처리 기본값: 안 자르고 맞춰 넣기 (배경+제품 합본용). 배경 이미지를 다른 요소와 같은 배율로 줄이고
+//    가운데 기준으로 놓아서, 캔버스 밖 여유분이 빈 곳을 채움
+//    → 1920x800 대표 배너는 배경 이미지를 위아래 100px씩 크게(1920x1000 이상) 만들기 (800x400까지 커버)
+//    → 여유분이 모자라면 리포트에 몇 px 더 필요한지 표시
+//  - 맞춰 넣기에서 좌우 여백은 배경(제품)과 같은 배율 → 타이틀 왼쪽·제품 오른쪽 여백 비율을 대표 배너와 같게
+//  - 가장자리에서 15% 넘게 떨어진 요소(제품 위 뱃지 등)는 배경(제품)과 같은 자리를 따라감
+//  - 위치는 레이어 스타일(그림자 등)을 뺀 실제 모양 기준으로 잼
+//  - 배경 안 작은 꾸밈이 타이틀·쿠폰·뱃지 가까이(세로 10% 이내) 있으면 그 요소를 따라가서 간격 유지
+//    배경 그룹 안 꾸밈(그룹·작은 레이어)은 가까운 가장자리 기준으로 따로 배치 (위에 매달린 장식은 위에)
+//  - 꽉 채우기를 고르면 자를 때 지킬 쪽 선택 가능
+//  - 대표 배너와 같은 크기는 그대로 저장
+//  - 사이즈 줄 끝에 png 를 쓰면 PNG로 저장 (예: App_Popup 800x800 png)
+//  - 만들 것: 미리보기만 → variations/preview 에 JPG만 빠르게 (대시보드에 올려 OK 확인)
+//              파일 이름 끝 __1920x800 = 어느 대표 배너에서 만든 미리보기인지 (대표끼리 비교용)
+//              확정 → OK한 사이즈만 PSD + 이미지. 미리보기와 같은 계산이라 결과가 똑같음
+//  - 사이즈 목록은 대표 배너 크기별로 따로 기억 (처음엔 그 대표와 같은 비율 그룹의 채널을 자동으로 채움)
+//  - 대표와 비율 차이가 큰 사이즈나 다른 그룹 사이즈가 있으면 만들기 전에 한 번 더 물어봄
+//  - 1단계가 끝나면 preview/미리보기_확인.html 을 만들어 브라우저로 자동으로 열어요
+//    (OK·수정 필요·대표 버전 고르기 → [2단계로 넘기기]로 OK 목록 저장)
+//  - 2단계를 고르면 다운로드 폴더의 OK 목록(osmu_confirm_프로모션명.txt)을 자동으로 불러와요
+//  - 결과: variations/psd (손보기용 PSD), variations/export (JPG/PNG), variations/report.txt
+#target photoshop
+app.bringToFront();
+
+(function () {
+    var CFG = { pad: 0.06, maxUp: 1.6, jpgQuality: 90 };
+    // 미리보기 확인 화면 (HTML) 조각
+    var RV_HEAD = "<!DOCTYPE html>\n<html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>미리보기 확인</title>\n<style>\n:root{color-scheme:light;--acc:#c2410c;--line:#e7e2dc;--sub:#62594f;--soft:#f7f4f0;--red:#b3261e;--grn:#2f7d32}\n*{box-sizing:border-box;min-width:0}body{margin:0;font:16px/1.5 \"Pretendard\",\"Malgun Gothic\",\"Apple SD Gothic Neo\",sans-serif;color:#17140f;background:#fff}\nheader{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid var(--line);padding:14px max(3vw,16px)}\nh1{font-size:26px;margin:0 0 2px}.sub{color:var(--sub);font-size:14px;margin:0}\n.bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:10px}\n.kpi{font-size:14px;color:var(--sub)}.kpi b{font-size:22px;color:#17140f;margin-right:3px}\nbutton{font:inherit;font-size:15px;min-height:42px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:pointer;font-weight:600}\nbutton.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.on{outline:3px solid var(--acc);outline-offset:1px}\nmain{padding:16px max(3vw,16px) 60px;display:grid;gap:18px}\n.ch{border:1px solid var(--line);border-radius:14px;padding:14px}.ch.ok{border-color:var(--grn)}.ch.fix{border-color:var(--red)}\n.ch h2{font-size:18px;margin:0}.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}\n.pill{font-size:13px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--soft);color:var(--sub)}\n.ok .pill{background:#e8f5e9;color:var(--grn)}.fix .pill{background:#fdecea;color:var(--red)}\n.vers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),460px));gap:14px;margin-top:10px}\n.ver{border-radius:10px;background:var(--soft);padding:10px}.ver.sel{outline:3px solid var(--grn)}\n.ver img{display:block;max-width:100%;max-height:300px;width:auto;height:auto;margin:0 auto;background:#ddd;border-radius:6px;cursor:zoom-in}\n.ver .top{margin-top:8px}.sm{font-size:13px;color:var(--sub)}\n.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.msg{font-size:14px;margin-top:6px;color:var(--grn);min-height:20px}.msg.e{color:var(--red)}\n#zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#zoom img{max-width:96vw;max-height:94vh}\npre{background:var(--soft);padding:10px;border-radius:8px;font-size:13px;white-space:pre-wrap}\n</style></head><body>\n";
+    var RV_BODY = "<header><h1>미리보기 확인</h1><p class=\"sub\" id=\"meta\"></p>\n<div class=\"bar\"><div class=\"kpi\" id=\"kpi\" style=\"display:flex;gap:16px;flex-wrap:wrap\"></div>\n<button class=\"pri\" id=\"go\">2단계로 넘기기 (OK 목록 저장)</button><button id=\"all\">나머지 모두 OK</button><button id=\"reset\">표시 지우기</button></div>\n<p class=\"msg\" id=\"msg\"></p></header>\n<main id=\"list\"></main>\n<section style=\"padding:0 max(3vw,16px) 40px\"><p class=\"sm\">이미지를 누르면 크게 보여요. 이 화면은 포토샵 스크립트가 1단계 미리보기를 끝낼 때마다 새로 만들어요. 같은 사이즈를 다른 대표로도 만들면 버전이 나란히 나와요.</p><pre id=\"out\"></pre></section>\n<div id=\"zoom\"><img id=\"zimg\" alt=\"크게 보기\"></div>\n";
+    var RV_JS = "{\nconst $=id=>document.getElementById(id);\nconst esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\nconst K='osmuReview_'+D.prefix;\nlet st={};try{st=JSON.parse(localStorage.getItem(K))||{}}catch(e){}\nconst save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};\nconst chs=[];D.items.forEach(it=>{let c=chs.find(x=>x.id===it.id);if(!c){c={id:it.id,w:it.w,h:it.h,vers:[]};chs.push(c)}c.vers.push(it)});\nconst grp=(w,h)=>{const r=w/h;return r>=1.8?'w':r>=1.2?'m':r>=.85?'s':'t'};\nchs.forEach(c=>{const hv=c.vers.find(v=>{const [a,b]=v.from.split('x').map(Number);return grp(a,b)===grp(c.w,c.h)});c.home=hv?hv.from:c.vers[0].from});\nchs.forEach(c=>{c.vers.sort((a,b)=>a.from===c.home?-1:b.from===c.home?1:0)});\nconst reps=[...new Set(D.items.map(i=>i.from))];\nfunction render(){\n  const ok=chs.filter(c=>st[c.id]&&st[c.id].s==='ok').length,fix=chs.filter(c=>st[c.id]&&st[c.id].s==='fix').length;\n  $('kpi').innerHTML=`<span><b>${chs.length}</b>사이즈</span><span><b style=\"color:var(--grn)\">${ok}</b>OK</span><span><b style=\"color:var(--red)\">${fix}</b>수정 필요</span><span><b>${chs.length-ok-fix}</b>아직 안 봄</span>`;\n  $('list').innerHTML=chs.map(c=>{const d=st[c.id]||{},cls=d.s==='ok'?'ok':d.s==='fix'?'fix':'';\n    return `<section class=\"ch ${cls}\"><div class=\"top\"><h2>${esc(c.id)} <span class=\"sm\">${c.w}×${c.h}</span></h2><span class=\"pill\">${d.s==='ok'?esc(d.from)+' 대표 버전 OK':d.s==='fix'?'수정 필요':'확인 전'}</span></div>\n     <div class=\"vers\">${c.vers.map(v=>`<div class=\"ver ${d.s==='ok'&&d.from===v.from?'sel':''}\"><img src=\"${esc(v.file)}?t=${D.t}\" alt=\"${esc(c.id)} ${esc(v.from)} 대표에서 만든 미리보기\" data-z=\"${esc(v.file)}\">\n       <div class=\"top\"><span class=\"sm\">${esc(v.from)} 대표에서 만듦${v.from===c.home?' (기본)':''}</span><button class=\"pri\" data-ok=\"${esc(c.id)}\" data-from=\"${esc(v.from)}\">${c.vers.length>1?'이 버전으로 OK':'OK'}</button></div></div>`).join('')}</div>\n     <div class=\"row\"><button data-fix=\"${esc(c.id)}\">수정 필요</button>${reps.filter(r=>!c.vers.some(v=>v.from===r)).map(r=>`<button data-alt=\"${esc(c.id)}\" data-r=\"${esc(r)}\">${esc(r)} 대표로도 만들어 보기</button>`).join('')}</div></section>`}).join('')||'<p>미리보기 이미지가 없어요.</p>';\n}\nfunction confirmText(){return chs.filter(c=>st[c.id]&&st[c.id].s==='ok').map(c=>`${c.id} ${c.w}x${c.h} @${st[c.id].from}`).join('\\n')}\nconst say=(m,e)=>{$('msg').textContent=m;$('msg').className='msg'+(e?' e':'')};\ndocument.addEventListener('click',async e=>{const t=e.target;\n  if(t.dataset.z){$('zimg').src=t.dataset.z;$('zoom').style.display='flex';return}\n  if(t.closest('#zoom')){$('zoom').style.display='none';return}\n  if(t.dataset.ok){st[t.dataset.ok]={s:'ok',from:t.dataset.from};save();render();return}\n  if(t.dataset.fix){st[t.dataset.fix]={s:'fix'};save();render();return}\n  if(t.dataset.alt){const c=chs.find(x=>x.id===t.dataset.alt),line=`${c.id} ${c.w}x${c.h}`;\n    try{await navigator.clipboard.writeText(line)}catch(_){}\n    say(`\"${line}\" 를 복사했어요. ${t.dataset.r} 대표 PSD에서 스크립트를 열고 1단계 사이즈 칸 맨 아래에 붙여 넣어 실행하면, 이 화면에 두 버전이 나란히 나와요.`);return}\n  if(t.id==='all'){chs.forEach(c=>{if(!st[c.id])st[c.id]={s:'ok',from:c.vers[0].from}});save();render();return}\n  if(t.id==='go'){const txt=confirmText();if(!txt){say('OK한 사이즈가 없어요.',1);return}\n    try{await navigator.clipboard.writeText(txt)}catch(_){}\n    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='osmu_confirm_'+D.prefix+'.txt';document.body.appendChild(a);a.click();a.remove();\n    $('out').textContent=txt;\n    say('2단계 목록을 저장했어요 (다운로드 폴더). 포토샵에서 대표 PSD를 열고 스크립트를 실행한 뒤 \"만들 것\"을 2단계 확정으로 바꾸면 이 목록을 자동으로 불러와요. 대표가 여러 개면 대표 PSD마다 한 번씩 실행해 주세요.');return}\n  if(t.id==='reset'){st={};save();render();say('표시를 모두 지웠어요.')}\n});\n$('meta').textContent=`${D.prefix} · ${D.when} 기준 · 미리보기 폴더의 이미지 ${D.items.length}장`;\nrender();\n}\n";
+    var ROLE = {
+        '텍스트': ['텍스트', '텍스트그룹', '카피', 'text', 'copy'],
+        '상품':   ['상품', '제품', 'product'],
+        '뱃지':   ['뱃지', '배지', '할인', 'badge'],
+        '배경':   ['배경', 'bg', 'background']
+    };
+    // 전체 채널 목록 (대시보드와 같은 이름). 대표 배너 비율 그룹에 맞는 것만 처음 목록에 채움
+    var ALL_SIZES = [['Mall_PC', 1920, 800], ['Mall_M', 980, 950], ['SmartStore_M', 750, 600], ['CRM_Kakao', 800, 400], ['CRM_1', 628, 270], ['CRM_2', 628, 380], ['CRM_3', 800, 600]];
+    function grpOf(w, h) { var r = w / h; return r >= 1.8 ? 'wide' : r >= 1.2 ? 'mid' : r >= 0.85 ? 'square' : 'tall'; }
+    var GNAME = { wide: '와이드', mid: '가로', square: '정사각', tall: '세로' };
+    var R = { err: [], auto: [], info: [] };
+
+    var KEYMAP = {};
+    for (var k in ROLE) for (var a = 0; a < ROLE[k].length; a++) KEYMAP[ROLE[k][a].toLowerCase()] = k;
+
+    // ---------- 시작 전 점검 ----------
+    if (!app.documents.length) { alert('대표 배너 PSD를 먼저 열어 주세요.'); return; }
+    var src = app.activeDocument;
+    try { src.path; } catch (e) { alert('PSD를 한 번 저장한 뒤 실행해 주세요.\n(결과 폴더를 PSD 옆에 만들어요)'); return; }
+
+    var saved = { ru: app.preferences.rulerUnits, tu: app.preferences.typeUnits, dd: app.displayDialogs };
+    app.preferences.rulerUnits = Units.PIXELS;
+    app.preferences.typeUnits = TypeUnits.POINTS;
+
+    for (var i = 0; i < src.layers.length; i++) {
+        if (src.layers[i].typename == 'LayerSet' && isArtboard(src, src.layers[i])) {
+            restore();
+            alert('아트보드 안에 디자인이 있어요.\n레이어 > 아트보드 해제(그룹 해제) 후 일반 캔버스로 바꿔서 다시 실행해 주세요.');
+            return;
+        }
+    }
+    var found = rolesOf(src);
+    var roleList = [];
+    for (var r in ROLE) if (found[r]) roleList.push(r);
+
+    // ---------- 설정 창 ----------
+    var baseName = String(src.name).replace(/\.[^.]+$/, '');
+    var w = new Window('dialog', '대표 배너 → 사이즈 변형');
+    w.alignChildren = 'fill';
+    w.add('statictext', undefined, '대표 배너: ' + src.width.as('px') + ' x ' + src.height.as('px') + '   ·   배경 그룹: ' + (found['배경'] ? '있음' : '없음 (꽉 찬 레이어를 배경으로 봄)'));
+    var mg = w.add('group'); mg.add('statictext', undefined, '방식');
+    var md = mg.add('dropdownlist', undefined, ['대표 배치 유지 (위치 그대로, 크기만 맞춤)', '자동 재배치 (텍스트/상품/뱃지 그룹을 정해진 자리로)']);
+    md.selection = 0;
+    w.add('statictext', undefined, '파일 이름 앞부분 (대시보드 프로모션명과 같게 쓰면 결과를 바로 올릴 수 있어요)');
+    var nm = w.add('edittext', undefined, baseName); nm.characters = 36;
+    w.add('statictext', undefined, '만들 사이즈: 한 줄에 "채널이름 가로x세로"  또는 대시보드 [설정 복사] 내용을 그대로 붙여넣기');
+    var SW = Math.round(src.width.as('px')), SH = Math.round(src.height.as('px')), SG = grpOf(SW, SH);
+    var SAVE = new File(Folder.userData + '/osmu_variation_sizes_' + SW + 'x' + SH + '.txt');
+    var groupList = [];
+    for (var gi = 0; gi < ALL_SIZES.length; gi++) if (grpOf(ALL_SIZES[gi][1], ALL_SIZES[gi][2]) == SG) groupList.push(ALL_SIZES[gi][0] + ' ' + ALL_SIZES[gi][1] + 'x' + ALL_SIZES[gi][2]);
+    var DEFAULT_SIZES = groupList.join('\n');
+    w.add('statictext', undefined, '→ 이 대표(' + SW + 'x' + SH + ')는 ' + GNAME[SG] + ' 그룹이에요. 아래 목록은 이 대표 크기용으로 따로 기억해요.');
+    var tx = w.add('edittext', undefined, readText(SAVE) || DEFAULT_SIZES, { multiline: true, scrolling: true });
+    var rb = w.add('button', undefined, GNAME[SG] + ' 그룹 기본 목록으로 채우기');
+    rb.onClick = function () { tx.text = DEFAULT_SIZES; };
+    tx.preferredSize = [460, 200];
+    var g = w.add('group'); g.add('statictext', undefined, '배경 처리');
+    var dd = g.add('dropdownlist', undefined, ['안 자르고 맞춰 넣기 (배경+제품 합본용 · 배경 이미지 위아래 여유분 사용)', '꽉 채우기 (비율 유지, 가장자리 잘림)', '늘려서 채우기 (단색·그라데이션 배경용)']);
+    dd.selection = 0;
+    var cg = w.add('group'); cg.add('statictext', undefined, '꽉 채우기일 때 지킬 쪽');
+    var cp = cg.add('dropdownlist', undefined, ['가운데', '오른쪽 지키기 (왼쪽부터 자름)', '왼쪽 지키기 (오른쪽부터 자름)', '위 지키기 (아래부터 자름)', '아래 지키기 (위부터 자름)']);
+    cp.selection = 0;
+    var rg = w.add('group'); rg.add('statictext', undefined, '만들 것');
+    var rk = rg.add('dropdownlist', undefined, ['1단계 미리보기만 (JPG만 빠르게, 대시보드에서 확인용)', '2단계 확정 (PSD + 이미지)']);
+    rk.selection = 0;
+    var cinfo = w.add('statictext', undefined, '', { multiline: true }); cinfo.preferredSize = [460, 34];
+    rk.onChange = function () {
+        if (rk.selection.index == 1) {
+            var c = loadConfirm(safe(nm.text) || safe(baseName));
+            if (c && c.n) { tx.text = c.text; cinfo.text = '미리보기에서 OK한 ' + c.n + '종을 불러왔어요 (' + c.name + ')'; }
+            else cinfo.text = '미리보기 OK 목록을 못 찾았어요. 미리보기 화면에서 [2단계로 넘기기]를 눌렀는지 확인하거나, 목록을 직접 붙여 넣어 주세요.';
+        } else { tx.text = readText(SAVE) || DEFAULT_SIZES; cinfo.text = ''; }
+    };
+    var bt = w.add('group'); bt.alignment = 'right';
+    bt.add('button', undefined, '취소', { name: 'cancel' }); bt.add('button', undefined, '만들기', { name: 'ok' });
+    if (w.show() != 1) { restore(); return; }
+
+    var sizes = parseSizes(tx.text);
+    if (!sizes.length) { restore(); alert('사이즈를 읽지 못했어요. 예: PC_Main 1200x628'); return; }
+    // 실수 막기: 비율 차이가 큰 사이즈, 다른 그룹 사이즈가 있으면 한 번 더 확인
+    var warnList = [];
+    for (var wi = 0; wi < sizes.length; wi++) {
+        var z = sizes[wi], rd = Math.max((z.w / z.h) / (SW / SH), (SW / SH) / (z.w / z.h));
+        if (grpOf(z.w, z.h) != SG || rd > 1.4) warnList.push('  · ' + z.id + ' ' + z.w + 'x' + z.h + '  (' + GNAME[grpOf(z.w, z.h)] + ' 그룹, 비율 차이 ' + Math.round((rd - 1) * 100) + '%)');
+    }
+    if (warnList.length && !confirm('이 대표 배너(' + SW + 'x' + SH + ', ' + GNAME[SG] + ')와 맞지 않는 사이즈가 있어요:\n\n' + warnList.join('\n') + '\n\n다른 대표의 목록이 남아 있는 건 아닌지 확인해 주세요.\n그래도 만들까요?')) { restore(); return; }
+    if (rk.selection.index == 0) writeText(SAVE, tx.text);
+    var prefix = safe(nm.text) || safe(baseName);
+    var MX = null;
+    var BGMODE = ['fit', 'cover', 'stretch'][dd.selection.index];
+    var stretchBg = BGMODE == 'stretch';
+    var BGA = [[0.5, 0.5], [1, 0.5], [0, 0.5], [0.5, 0], [0.5, 1]][cp.selection.index];
+    var keepMode = md.selection.index == 0;
+    var PREVIEW = rk.selection.index == 0;
+    if (!keepMode && !(found['텍스트'] || found['상품'] || found['뱃지'])) {
+        restore();
+        alert('자동 재배치는 맨 위 그룹 이름이 텍스트 / 상품 / 뱃지 / 배경 이어야 해요.\n대표 배치 유지 방식을 쓰거나 그룹 이름을 바꿔 주세요.');
+        return;
+    }
+
+    // ---------- 실행 ----------
+    app.displayDialogs = DialogModes.NO;
+    var outs = [], openDocs = [];
+    try {
+        var root = ensure(src.path + '/variations'), psdDir, expDir, repDir;
+        if (PREVIEW) { expDir = repDir = ensure(root + '/preview'); }
+        else { psdDir = ensure(root + '/psd'); expDir = ensure(root + '/export'); repDir = root; }
+        for (var s = 0; s < sizes.length; s++) {
+            var S = sizes[s];
+            try { outs.push(makeSize(S)); }
+            catch (e) { R.err.push('[' + S.id + '] 만들기 실패: ' + e + (e.line ? ' (line ' + e.line + ')' : '')); closeExtra(); }
+        }
+        writeReport(repDir);
+        app.activeDocument = src;
+        if (PREVIEW) {
+            var rv = null, rvErr = '';
+            try { rv = buildReview(repDir); rv.execute(); } catch (e) { rvErr = String(e); }
+            alert('1단계 미리보기 ' + outs.length + '종 완료\n\n' + (rv ? '▶ 미리보기 확인 화면을 브라우저로 열었어요.\n   안 열렸으면 이 파일을 더블클릭해 주세요:\n   ' + decodeURI(rv.fsName) : '미리보기 화면을 못 만들었어요: ' + rvErr + '\n폴더: ' + decodeURI(repDir.fsName)) + '\n\n화면에서 OK·수정 필요를 고른 뒤 [2단계로 넘기기]를 누르고,\n스크립트를 다시 실행해 "만들 것"을 2단계 확정으로 바꾸면 OK 목록을 자동으로 불러와요.\n\n확인 필요 ' + R.err.length + '건 · 자동 처리 ' + R.auto.length + '건 (preview/report.txt)');
+        }
+        else alert('2단계 확정 ' + outs.length + '종 완료\n\n▶ 이미지 폴더\n' + decodeURI(expDir.fsName) + '\n\n▶ 손보기용 PSD 폴더\n' + decodeURI(psdDir.fsName) + '\n\n확인 필요 ' + R.err.length + '건 · 자동 처리 ' + R.auto.length + '건\n자세한 내용은 ' + decodeURI(root.fsName) + '\\report.txt');
+    } catch (e) {
+        alert('예상 못 한 오류로 멈췄어요: ' + e + (e.line ? ' (line ' + e.line + ')' : '') + '\n이 문구를 그대로 전달해 주세요.');
+    } finally { restore(); }
+
+    // ---------- 사이즈 하나 만들기 ----------
+    function makeSize(S) {
+        var W = S.w, H = S.h, ratio = W / H;
+        app.activeDocument = src;
+        var d = src.duplicate(prefix + '_' + S.id, false);
+        openDocs.push(d);
+        app.activeDocument = d;
+        var W0 = d.width.as('px'), H0 = d.height.as('px');
+        // 잠긴 배경 레이어는 일반 레이어로 (캔버스를 바꿔도 잘리지 않게)
+        for (var i = 0; i < d.artLayers.length; i++) if (d.artLayers[i].isBackgroundLayer) { d.artLayers[i].isBackgroundLayer = false; }
+        var F = rolesOf(d), p = Math.round(CFG.pad * Math.min(W, H));
+        for (var u in F) { if (u == 'other') { for (var q = 0; q < F.other.length; q++) unlock(F.other[q]); } else unlock(F[u]); }
+        if (W == W0 && H == H0) { R.info.push('[' + S.id + '] 대표 배너와 같은 크기 → 배치 그대로 저장'); return saveOut(d, S); }
+        if (keepMode) { keepLayout(d, S, W0, H0, F); return saveOut(d, S); }
+        d.resizeCanvas(new UnitValue(W, 'px'), new UnitValue(H, 'px'), AnchorPosition.MIDDLECENTER);
+        var shape = ratio >= 1.45 ? 'wide' : ratio >= 1.12 ? 'r43' : 'square';
+
+        // 배경
+        if (F['배경']) { fitBg(F['배경'], S, W0, H0, W, H); extendBg(d, [F['배경']], S, W0, H0, W, H); }
+        else R.info.push('[' + S.id + '] 배경 그룹 없음 → 늘어난 캔버스는 투명/배경색으로 남음');
+        // 그 외 레이어는 배경처럼 비율대로 따라감
+        var s0 = Math.max(W / W0, H / H0);
+        for (var o = 0; o < F.other.length; o++) scaleAround(F.other[o], s0, W / 2, H / 2);
+
+        // 배치 상자 [left, top, right, bottom]
+        var T, P, B, bs;
+        if (shape == 'wide') {
+            T = [p, p, W * 0.52, H - p];
+            P = [W * 0.58, p, W - p, H - p];
+            bs = Math.min(H * 0.32, W * 0.16); B = [W * 0.56, p, W * 0.56 + bs, p + bs];
+        } else if (shape == 'r43') {
+            T = [p, p, W - p, H * 0.48];
+            P = [W * 0.42, H * 0.46, W - p, H - p];
+            bs = Math.min(W * 0.24, H * 0.3); B = [p, H - p - bs, p + bs, H - p];
+        } else {
+            T = [p, p, W - p, H * 0.44];
+            P = [W * 0.2, H * 0.47, W * 0.8, H - p];
+            bs = W * 0.22; B = [p, H - p - bs, p + bs, H - p];
+        }
+        fit(S, F['텍스트'], T, shape == 'wide' ? 'lc' : 'lt', '텍스트');
+        fit(S, F['상품'], P, 'cb', '상품');
+        fit(S, F['뱃지'], B, 'cc', '뱃지');
+
+        return saveOut(d, S);
+    }
+
+    // 저장: 손보기용 PSD + JPG/PNG
+    function saveOut(d, S) {
+        var W = S.w, H = S.h;
+        var base = prefix + '_' + safe(S.id) + '_' + W + 'x' + H;
+        if (!PREVIEW) { var psd = new File(psdDir + '/' + base + '.psd'); d.saveAs(psd, new PhotoshopSaveOptions(), true); }
+        var t = d.duplicate(base + '_tmp', true);
+        openDocs.push(t);
+        app.activeDocument = t;
+        if (t.mode != DocumentMode.RGB) t.changeMode(ChangeMode.RGB);
+        if (t.bitsPerChannel != BitsPerChannelType.EIGHT) t.bitsPerChannel = BitsPerChannelType.EIGHT;
+        var isPng = S.fmt == 'png' && !PREVIEW;
+        // 미리보기 파일 이름 끝에 대표 배너 크기를 붙여서, 같은 사이즈를 다른 대표로 만든 미리보기와 구분
+        var tag = PREVIEW ? '__' + Math.round(src.width.as('px')) + 'x' + Math.round(src.height.as('px')) : '';
+        var jpg = new File(expDir + '/' + base + tag + (isPng ? '.png' : '.jpg')), opt = new ExportOptionsSaveForWeb();
+        if (isPng) { opt.format = SaveDocumentType.PNG; opt.PNG8 = false; opt.transparency = true; }
+        else { opt.format = SaveDocumentType.JPEG; opt.quality = PREVIEW ? 60 : CFG.jpgQuality; opt.optimized = true; }
+        t.exportDocument(jpg, ExportType.SAVEFORWEB, opt);
+        t.close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();
+        d.close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();
+        return { id: S.id, file: jpg, kb: Math.round(jpg.length / 1024) };
+    }
+
+    // ---------- 대표 배치 유지 ----------
+    function keepLayout(d, S, W0, H0, F) {
+        var W = S.w, H = S.h, sc = Math.min(W / W0, H / H0);
+        // 좌우 여백: 맞춰 넣기에서는 배경(제품)과 같은 배율로 줄여서, 타이틀 왼쪽 여백과 제품 오른쪽 여백의 비율을 대표 배너와 같게
+        MX = BGMODE == 'fit' ? Math.min(W / W0, H / H0) : null;
+        var r0 = W0 / H0, r1 = W / H, diff = Math.max(r1 / r0, r0 / r1);
+        if (diff > 1.4) R.err.push('[' + S.id + '] 대표 배너(' + W0 + 'x' + H0 + ')와 비율 차이가 커요 → 이 사이즈는 비율이 비슷한 다른 대표 배너에서 만드는 걸 추천');
+        // 배경과 나머지 나누기 (캔버스를 거의 꽉 채우는 레이어도 배경으로)
+        var bgs = [], items = [], k, L, b;
+        if (F['배경']) bgs.push(F['배경']);
+        var roles = ['텍스트', '상품', '뱃지'];
+        for (k = 0; k < roles.length; k++) if (F[roles[k]]) items.push(F[roles[k]]);
+        for (k = 0; k < F.other.length; k++) {
+            L = F.other[k]; b = bx(L);
+            if (b.w >= W0 * 0.95 && b.h >= H0 * 0.95) bgs.push(L); else items.push(L);
+        }
+        // 캔버스 바꾸기 전, 대표 배너 기준 위치 기록
+        var rec = [];
+        for (k = 0; k < items.length; k++) { b = bx(items[k]); if (b.w >= 1 && b.h >= 1) rec.push({ L: items[k], b: b }); }
+        // 비율이 조금 다르면 남는 공간이 생기니 요소를 조금 더 키워 봄 (최대 1.25배)
+        // 단, 캔버스 밖으로 나가거나 원래 안 겹치던 요소끼리 겹치면 키우지 않음
+        if (diff > 1.02 && rec.length) {
+            var boost = Math.min(1.25, Math.sqrt(diff)), tries = [boost, (1 + boost) / 2, 1];
+            for (var ti = 0; ti < tries.length; ti++) { if (planOk(rec, sc * tries[ti], W0, H0, W, H)) { sc = sc * tries[ti]; break; } }
+            if (sc > Math.min(W / W0, H / H0) * 1.01) R.info.push('[' + S.id + '] 비율 차이를 메우려고 요소를 ' + Math.round(sc / Math.min(W / W0, H / H0) * 100) + '% 더 키움');
+        }
+        // 맞춰 넣기: 배경 그룹 안에서 캔버스를 꽉 채우는 이미지 레이어(배경+제품 등)만 바닥에 맞추고,
+        // 꾸밈 그룹·작은 레이어는 가까운 가장자리 기준으로 따로 배치 (위에 매달린 장식은 위에 붙어 있게)
+        var bgBase = bgs, bgParts = [];
+        if (BGMODE == 'fit') {
+            bgBase = [];
+            for (k = 0; k < bgs.length; k++) {
+                if (bgs[k].typename != 'LayerSet') { bgBase.push(bgs[k]); continue; }
+                for (var ci = 0; ci < bgs[k].layers.length; ci++) {
+                    var C = bgs[k].layers[ci]; if (!C.visible) continue;
+                    b = bx(C); if (b.w < 1 || b.h < 1) continue;
+                    unlock(C);
+                    if (C.typename == 'ArtLayer' && b.w >= W0 * 0.95 && b.h >= H0 * 0.95) bgBase.push(C);
+                    else bgParts.push({ L: C, b: b });
+                }
+            }
+            if (!bgBase.length) { bgBase = bgs; bgParts = []; }
+        }
+        // 꾸밈 따라가기: 배경 그룹 안 작은 꾸밈(반짝이·눈송이 등)이 타이틀·쿠폰·뱃지 같은 요소 가까이
+        // (대표 배너 기준 세로 길이의 10% 이내) 있으면, 그 요소와 같은 배율·간격으로 따라가게 함
+        var followers = [];
+        if (BGMODE == 'fit' && rec.length) {
+            var leafs = [];
+            for (k = 0; k < bgParts.length; k++) collectLeaves(bgParts[k].L, leafs);
+            for (k = 0; k < leafs.length; k++) {
+                var fb = bx(leafs[k]); if (fb.w < 1 || fb.h < 1 || fb.w * fb.h > W0 * H0 * 0.1) continue;
+                var bestD = H0 * 0.1, bestR = null;
+                for (var ri = 0; ri < rec.length; ri++) {
+                    var dd_ = boxDist(fb, rec[ri].b);
+                    if (dd_ <= bestD) { bestD = dd_; bestR = rec[ri]; }
+                }
+                if (bestR) followers.push({ L: leafs[k], b: fb, item: bestR });
+            }
+        }
+        d.resizeCanvas(new UnitValue(W, 'px'), new UnitValue(H, 'px'), AnchorPosition.MIDDLECENTER);
+        // 배경: 새 캔버스에 맞추기
+        for (k = 0; k < bgBase.length; k++) {
+            fitBg(bgBase[k], S, W0, H0, W, H);
+        }
+        if (bgs.length) {
+            var hideParts = []; for (k = 0; k < bgParts.length; k++) hideParts.push(bgParts[k].L);
+            extendBg(d, bgs, S, W0, H0, W, H, hideParts, bgBase);
+        }
+        var bsc = Math.min(W / W0, H / H0);
+        for (k = 0; k < bgParts.length; k++) {
+            var pb = boxAt(bgParts[k].b, bsc, W0, H0, W, H, true);
+            bgParts[k].L.resize(bsc * 100, bsc * 100, AnchorPosition.MIDDLECENTER);
+            var pc = bx(bgParts[k].L);
+            bgParts[k].L.translate(new UnitValue(pb.l - pc.l, 'px'), new UnitValue(pb.t - pc.t, 'px'));
+        }
+        if (!bgs.length) R.info.push('[' + S.id + '] 배경 그룹 없음 → 빈 곳은 투명/배경색으로 남음');
+        // 나머지: 크기는 sc배, 위치는 가까운 가장자리 기준으로 유지
+        for (k = 0; k < rec.length; k++) {
+            var nbx = boxAt(rec[k].b, sc, W0, H0, W, H);
+            if (Math.abs(sc - 1) > 0.005) rec[k].L.resize(sc * 100, sc * 100, AnchorPosition.MIDDLECENTER);
+            var c = bx(rec[k].L);
+            rec[k].L.translate(new UnitValue(nbx.l - c.l, 'px'), new UnitValue(nbx.t - c.t, 'px'));
+        }
+        for (k = 0; k < followers.length; k++) {
+            var fo = followers[k], ib = boxAt(fo.item.b, sc, W0, H0, W, H);
+            var tl = ib.l + (fo.b.l - fo.item.b.l) * sc, tt = ib.t + (fo.b.t - fo.item.b.t) * sc, cur = bx(fo.L);
+            if (cur.w >= 1) fo.L.resize(fo.b.w * sc / cur.w * 100, fo.b.h * sc / cur.h * 100, AnchorPosition.MIDDLECENTER);
+            cur = bx(fo.L);
+            fo.L.translate(new UnitValue(tl - cur.l, 'px'), new UnitValue(tt - cur.t, 'px'));
+        }
+        if (followers.length) R.info.push('[' + S.id + '] 꾸밈 ' + followers.length + '개가 가까운 요소를 따라감 (간격 유지)');
+        if (sc < 0.5) R.auto.push('[' + S.id + '] 전체가 ' + Math.round(sc * 100) + '%로 줄어듦 → 작은 글씨가 읽히는지 확인');
+        if (sc > 1.15) R.auto.push('[' + S.id + '] 전체가 ' + Math.round(sc * 100) + '%로 커짐 → 상품 이미지가 흐려졌는지 확인');
+        if (rec.length && hasFxAny(rec)) R.auto.push('[' + S.id + '] 그림자·테두리 같은 레이어 스타일은 두께가 그대로예요 → 확인');
+    }
+    // 배경 맞추기: 레이어 크기가 아니라 "대표 배너 캔버스"를 기준으로 키우고 줄임
+    // (빛 효과처럼 캔버스 밖으로 삐져나온 부분이 있어도 배경이 작아지지 않게)
+    // resizeCanvas(가운데 기준) 다음에 불러야 함
+    function fitBg(L, S, W0, H0, W, H) {
+        var b = bx(L); if (b.w < 1 || b.h < 1) return;
+        var sx = W / W0, sy = H / H0, A = BGA;
+        if (BGMODE == 'cover') { sx = sy = Math.max(sx, sy); }
+        // 맞춰 넣기: 잘리지 않게 작은 쪽 배율. 위아래가 남으면 바닥에 붙이고, 양옆이 남으면 가운데
+        if (BGMODE == 'fit') { sx = sy = Math.min(sx, sy); A = [0.5, 0.5]; }
+        // 지킬 쪽의 대표 배너 캔버스 위치(px, py)가 새 캔버스의 같은 위치(tx, ty)로 오게
+        var px = (W - W0) / 2 + A[0] * W0, py = (H - H0) / 2 + A[1] * H0, tx = A[0] * W, ty = A[1] * H;
+        var mx = b.l + b.w / 2, my = b.t + b.h / 2;
+        L.resize(sx * 100, sy * 100, AnchorPosition.MIDDLECENTER);
+        L.translate(new UnitValue(tx - (mx + (px - mx) * sx), 'px'), new UnitValue(ty - (my + (py - my) * sy), 'px'));
+        if (BGMODE != 'stretch' && sx > 1.3) R.auto.push('[' + S.id + '] 배경을 ' + Math.round(sx * 100) + '%로 키움 → 사진 배경이면 흐려졌는지 확인');
+    }
+    // 맞춰 넣기 후 남는 빈 곳을 배경 끝 1px 줄을 늘려서 채움 (배경 그룹 바로 아래 새 레이어)
+    // 글씨·뱃지 등은 잠시 숨기고 배경만 보이는 상태에서 복사함
+    // 맞춰 넣기: 배경 이미지를 캔버스보다 크게(여유분) 만들어 두면, 캔버스 밖에 숨어 있던 부분이 빈 곳을 채움
+    // 여유분이 모자라면 리포트에 몇 px 더 필요한지 알려 줌 (대표 배너 기준 px)
+    function extendBg(d, bgs, S, W0, H0, W, H, extraHide, baseList) {
+        if (BGMODE != 'fit') return;
+        var s = Math.min(W / W0, H / H0), list = baseList || bgs, best = null, i, b;
+        for (i = 0; i < list.length; i++) {
+            if (list[i].isBackgroundLayer) continue;
+            b = bx(list[i]); if (b.w < 1 || b.h < 1) continue;
+            if (!best || b.w * b.h > best.w * best.h) best = b;
+        }
+        if (!best) return;
+        var need = {
+            '위': best.t, '아래': H - (best.t + best.h), '왼쪽': best.l, '오른쪽': W - (best.l + best.w)
+        }, msg = [];
+        for (var k in need) if (need[k] > 0.5) msg.push(k + ' ' + Math.ceil(need[k] / s) + 'px');
+        if (msg.length) R.err.push('[' + S.id + '] 배경 이미지 여유분이 모자라서 빈 곳이 생김 → 대표 배너에서 배경 이미지를 ' + msg.join(', ') + ' 더 크게 만들어 주세요');
+        else R.info.push('[' + S.id + '] 배경을 안 자르고 맞춰 넣음 (캔버스 밖 여유분으로 빈 곳 채움)');
+    }
+    // 앞쪽 여백 a, 뒤쪽 여백 z (대표 배너 기준) → 새 시작 위치
+    function anchor(a, z, len0, len1, n, sc, part) {
+        // 맞춰 넣기: 가장자리에서 15% 넘게 떨어진 요소(예: 제품 위에 얹힌 뱃지)는 가장자리가 아니라
+        // 배경(제품)과 같은 자리를 따라감. 배경 꾸밈 중 캔버스 밖으로 삐져나온 것도 배경을 따라감
+        if (MX) {
+            var n0 = len0 - a - z, floating = Math.min(a, z) > len0 * 0.15, overflow = a < 0 || z < 0;
+            if ((part && (overflow || floating)) || (!part && floating)) return MX * (a + n0 / 2 - len0 / 2) + len1 / 2 - n / 2;
+        }
+        if (Math.abs(a - z) < len0 * 0.05) return (len1 - n) / 2;       // 가운데 정렬
+        var v = a <= z ? a * sc : len1 - z * sc - n;                     // 가까운 쪽 가장자리 기준
+        // 캔버스 밖으로 나가지 않게 (원래부터 잘려 있던 건 그대로)
+        if (a >= 0 && v < 0) v = 0;
+        if (z >= 0 && v + n > len1) v = len1 - n;
+        return v;
+    }
+    function boxAt(o, sc, W0, H0, W, H, part) {
+        var nw = o.w * sc, nh = o.h * sc, mx = MX || sc;
+        var x = anchor(o.l, W0 - o.l - o.w, W0, W, nw, mx, part), y = anchor(o.t, H0 - o.t - o.h, H0, H, nh, sc, part);
+        return { l: x, t: y, w: nw, h: nh };
+    }
+    function boxDist(a, b) {
+        var dx = Math.max(0, Math.max(a.l, b.l) - Math.min(a.l + a.w, b.l + b.w));
+        var dy = Math.max(0, Math.max(a.t, b.t) - Math.min(a.t + a.h, b.t + b.h));
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+    function collectLeaves(L, out) {
+        if (!L.visible) return;
+        if (L.typename == 'LayerSet') { for (var i = 0; i < L.layers.length; i++) collectLeaves(L.layers[i], out); }
+        else { unlock(L); out.push(L); }
+    }
+    function overlap(a, b) { return a.l < b.l + b.w && b.l < a.l + a.w && a.t < b.t + b.h && b.t < a.t + a.h; }
+    function planOk(rec, sc, W0, H0, W, H) {
+        var nb = [];
+        for (var i = 0; i < rec.length; i++) {
+            var o = rec[i].b, n = boxAt(o, sc, W0, H0, W, H);
+            var inside0 = o.l >= 0 && o.t >= 0 && o.l + o.w <= W0 && o.t + o.h <= H0;
+            if (inside0 && (n.w > W || n.h > H)) return false;
+            nb.push(n);
+        }
+        for (var a = 0; a < rec.length; a++) for (var b = a + 1; b < rec.length; b++)
+            if (!overlap(rec[a].b, rec[b].b) && overlap(nb[a], nb[b])) return false;
+        return true;
+    }
+    function hasFxAny(rec) { for (var i = 0; i < rec.length; i++) if (hasFx(rec[i].L)) return true; return false; }
+
+    // 그룹을 상자 안에 맞춰 넣기 (비율 유지, 최대 CFG.maxUp배까지만 키움)
+    function fit(S, L, box, align, label) {
+        if (!L) return;
+        var b = bx(L);
+        if (b.w < 1 || b.h < 1) { R.info.push('[' + S.id + '] ' + label + ' 그룹이 비어 있음'); return; }
+        var bw = box[2] - box[0], bh = box[3] - box[1];
+        var sc = Math.min(bw / b.w, bh / b.h);
+        if (sc > CFG.maxUp) sc = CFG.maxUp;
+        if (Math.abs(sc - 1) > 0.005) {
+            L.resize(sc * 100, sc * 100, AnchorPosition.MIDDLECENTER);
+            if (hasFx(L)) R.auto.push('[' + S.id + '] ' + label + '에 그림자·테두리 같은 레이어 스타일이 있어요 → 크기는 그대로라 두께 확인');
+        }
+        if (sc < 0.6) R.auto.push('[' + S.id + '] ' + label + ' ' + Math.round(sc * 100) + '%로 작아짐 → 읽히는지 확인');
+        if (label == '상품' && sc > 1.15) R.auto.push('[' + S.id + '] 상품 ' + Math.round(sc * 100) + '%로 커짐 → 일반 이미지면 흐려졌는지 확인');
+        place(L, box, align);
+    }
+    function place(L, box, align) {
+        var b = bx(L), x, y;
+        var bw = box[2] - box[0], bh = box[3] - box[1];
+        if (align.charAt(0) == 'l') x = box[0]; else x = box[0] + (bw - b.w) / 2;
+        if (align.charAt(1) == 't') y = box[1]; else if (align.charAt(1) == 'b') y = box[3] - b.h; else y = box[1] + (bh - b.h) / 2;
+        L.translate(new UnitValue(x - b.l, 'px'), new UnitValue(y - b.t, 'px'));
+    }
+    function scaleAround(L, sc, cx, cy) {
+        var b = bx(L); if (b.w < 1 || b.h < 1) return;
+        var mx = b.l + b.w / 2, my = b.t + b.h / 2;
+        L.resize(sc * 100, sc * 100, AnchorPosition.MIDDLECENTER);
+        var tx = cx + (mx - cx) * sc - mx, ty = cy + (my - cy) * sc - my;
+        L.translate(new UnitValue(tx, 'px'), new UnitValue(ty, 'px'));
+    }
+
+    // ---------- 역할 찾기 ----------
+    function rolesOf(doc) {
+        var F = { other: [] };
+        for (var i = 0; i < doc.layers.length; i++) {
+            var L = doc.layers[i], key = KEYMAP[String(L.name).replace(/^\s*#/, '').replace(/\s+/g, '').toLowerCase()];
+            if (key && !F[key]) F[key] = L;
+            else if (key) { F.other.push(L); if (doc == src && !L.isBackgroundLayer) R.err.push('같은 역할 이름이 또 있어요: "' + L.name + '" → 배경처럼 처리'); }
+            else { F.other.push(L); if (doc == src) R.info.push('"' + L.name + '" 레이어: 대표 배치 유지에서는 제자리 유지, 자동 재배치에서는 배경처럼 따라감'); }
+        }
+        return F;
+    }
+
+    // ---------- 사이즈 목록 읽기 ----------
+    function parseSizes(s) {
+        var out = [], seen = {}, objs = s.match(/\{[^{}]*\}/g), m, i;
+        if (objs) {
+            for (i = 0; i < objs.length; i++) {
+                var id = objs[i].match(/"id"\s*:\s*"([^"]*)"/), ww = objs[i].match(/"w"\s*:\s*(\d+)/), hh = objs[i].match(/"h"\s*:\s*(\d+)/);
+                if (/"on"\s*:\s*false/.test(objs[i])) continue;
+                var ff = objs[i].match(/"(?:fmt|format)"\s*:\s*"(\w+)"/);
+                if (id && ww && hh) add(id[1], +ww[1], +hh[1], ff && ff[1]);
+            }
+        } else {
+            var lines = s.split(/[\r\n]+/);
+            for (i = 0; i < lines.length; i++) {
+                m = lines[i].match(/^\s*(\S+)\s+(\d+)\s*[xX×*]\s*(\d+)(?:\s+(png|jpg|jpeg))?/i);
+                if (m) add(m[1], +m[2], +m[3], m[4]);
+            }
+        }
+        function add(id, w, h, fmt) {
+            if (!w || !h) return; var n = id.toLowerCase();
+            if (seen[n]) { R.err.push('채널 이름이 겹쳐요: ' + id + ' → 첫 번째 것만 사용'); return; }
+            seen[n] = 1; out.push({ id: id, w: w, h: h, fmt: String(fmt || 'jpg').toLowerCase() == 'png' ? 'png' : 'jpg' });
+        }
+        return out;
+    }
+
+    // ---------- 미리보기 확인 화면 (preview 폴더의 모든 미리보기를 모아 HTML로) ----------
+    function buildReview(dir) {
+        var fs = dir.getFiles(function (f) { return f instanceof File && /\.jpe?g$/i.test(f.name); }), items = [];
+        for (var i = 0; i < fs.length; i++) {
+            var nmx = decodeURI(fs[i].name), m = nmx.match(/^(.+)_(\d+)x(\d+)__(\d+)x(\d+)\.jpe?g$/i);
+            if (!m || m[1].indexOf(prefix + '_') != 0) continue;
+            items.push('{"id":' + jstr(m[1].slice(prefix.length + 1)) + ',"w":' + m[2] + ',"h":' + m[3] + ',"from":"' + m[4] + 'x' + m[5] + '","file":' + jstr(fs[i].name) + '}');
+        }
+        var d = '{"prefix":' + jstr(prefix) + ',"when":' + jstr(new Date().toLocaleString()) + ',"t":' + new Date().getTime() + ',"items":[' + items.join(',') + ']}';
+        var f = new File(dir + '/미리보기_확인.html'); f.encoding = 'UTF-8'; f.open('w');
+        f.write(RV_HEAD + RV_BODY + '<script>const D=' + d + ';\n' + RV_JS + '</script></body></html>');
+        f.close();
+        return f;
+    }
+    function jstr(s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\u003c').replace(/[\r\n]/g, ' ') + '"'; }
+    // 2단계용 OK 목록 찾기: 다운로드 폴더 등에서 가장 최근 osmu_confirm_프로모션명*.txt
+    function loadConfirm(pf) {
+        var dirs = [Folder('~/Downloads'), Folder(Folder.myDocuments.parent + '/Downloads'), Folder(Folder.myDocuments + '/Downloads'), Folder(src.path + '/variations/preview')];
+        var best = null;
+        for (var i = 0; i < dirs.length; i++) {
+            try {
+                if (!dirs[i].exists) continue;
+                var fs = dirs[i].getFiles(function (f) { return f instanceof File && decodeURI(f.name).indexOf('osmu_confirm_' + pf) == 0 && /\.txt$/i.test(f.name); });
+                for (var j = 0; j < fs.length; j++) if (!best || fs[j].modified > best.modified) best = fs[j];
+            } catch (e) {}
+        }
+        if (!best) return null;
+        var lines = readText(best).split(/[\r\n]+/), out = [], tag = '@' + SW + 'x' + SH;
+        for (var k = 0; k < lines.length; k++) if (lines[k].indexOf(tag) >= 0) out.push(lines[k].replace(/\s*@\d+x\d+\s*$/, ''));
+        return { text: out.join('\n'), n: out.length, name: decodeURI(best.name) };
+    }
+
+    // ---------- 리포트 (대시보드에 그대로 붙여넣기 가능) ----------
+    function writeReport(dir) {
+        var f = new File(dir + '/report.txt'); f.encoding = 'UTF-8'; f.open('w');
+        f.writeln(prefix + ' 사이즈 변형 리포트' + (PREVIEW ? ' (1단계 미리보기)' : ' (2단계 확정)') + '   ' + new Date().toLocaleString());
+        f.writeln('내보낸 파일 ' + outs.length + '종');
+        for (var i = 0; i < outs.length; i++) f.writeln('  - ' + decodeURI(outs[i].file.name) + '  ' + outs[i].kb + 'KB');
+        sec('확인 필요', R.err); sec('자동 처리됨 (확인만)', R.auto); sec('참고', R.info);
+        f.close();
+        function sec(t, a) { f.writeln(''); f.writeln('■ ' + t + ' ' + a.length + '건'); for (var j = 0; j < a.length; j++) f.writeln('  ' + a[j]); }
+    }
+
+    // ---------- 유틸 ----------
+    // 그룹 크기 재기: 이름이 ~ 로 시작하는 레이어(꾸밈 효과 등)는 빼고 잼. 그 레이어도 그룹과 함께 움직임
+    // 위치는 그림자·테두리 같은 레이어 스타일을 뺀 실제 모양 기준으로 잼
+    // (스타일 두께는 줄어들지 않아서, 포함하면 여백이 어긋남)
+    function lb(L) { var b; try { b = L.boundsNoEffects; } catch (e) { b = null; } if (!b) b = L.bounds; return b; }
+    function bx(L) {
+        var u = L.typename == 'LayerSet' ? unionBox(L) : null;
+        if (u) return u;
+        var b = lb(L), l = b[0].as('px'), t = b[1].as('px'); return { l: l, t: t, w: b[2].as('px') - l, h: b[3].as('px') - t };
+    }
+    function isDeco(L) { return /^\s*~/.test(String(L.name)); }
+    function unionBox(S) {
+        var u = null, skipped = false;
+        (function walk(G) {
+            for (var i = 0; i < G.layers.length; i++) {
+                var c = G.layers[i];
+                if (isDeco(c)) { skipped = true; continue; }
+                if (!c.visible) continue;
+                if (c.typename == 'LayerSet') { walk(c); continue; }
+                var b = lb(c), l = b[0].as('px'), t = b[1].as('px'), r = b[2].as('px'), d = b[3].as('px');
+                if (r - l < 1 || d - t < 1) continue;
+                if (!u) u = { l: l, t: t, r: r, d: d };
+                else { u.l = Math.min(u.l, l); u.t = Math.min(u.t, t); u.r = Math.max(u.r, r); u.d = Math.max(u.d, d); }
+            }
+        })(S);
+        if (!u) return null;
+        return { l: u.l, t: u.t, w: u.r - u.l, h: u.d - u.t };
+    }
+    function safe(s) { return String(s).replace(/^\s+|\s+$/g, '').replace(/[\\\/:*?"<>|\s]+/g, '_'); }
+    function ensure(p) { var d = new Folder(p); if (!d.exists) d.create(); return d; }
+    function readText(f) { try { if (!f.exists) return ''; f.encoding = 'UTF-8'; f.open('r'); var s = f.read(); f.close(); return s; } catch (e) { return ''; } }
+    function writeText(f, s) { try { f.encoding = 'UTF-8'; f.open('w'); f.write(s); f.close(); } catch (e) {} }
+    function restore() { app.preferences.rulerUnits = saved.ru; app.preferences.typeUnits = saved.tu; app.displayDialogs = saved.dd; }
+    // 이번 실행에서 만든 복제본만 닫기 (원본 PSD는 절대 닫지 않음)
+    function closeExtra() { while (openDocs.length) { var x = openDocs.pop(); try { x.close(SaveOptions.DONOTSAVECHANGES); } catch (e) {} } }
+    function unlock(L) { try { if (L.allLocked) L.allLocked = false; } catch (e) {} try { if (L.typename == 'ArtLayer' && L.positionLocked) L.positionLocked = false; } catch (e) {} }
+    function hasFx(L) {
+        try {
+            if (L.typename == 'ArtLayer') return layerHasFx(L);
+            for (var i = 0; i < L.artLayers.length; i++) if (layerHasFx(L.artLayers[i])) return true;
+            for (var j = 0; j < L.layerSets.length; j++) if (hasFx(L.layerSets[j])) return true;
+        } catch (e) {}
+        return false;
+    }
+    function layerHasFx(L) {
+        try {
+            app.activeDocument.activeLayer = L;
+            var ref = new ActionReference();
+            ref.putEnumerated(charIDToTypeID('Lyr '), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+            var d = executeActionGet(ref), k = stringIDToTypeID('layerEffects');
+            return d.hasKey(k);
+        } catch (e) { return false; }
+    }
+    function isArtboard(doc, set) {
+        try {
+            doc.activeLayer = set;
+            var ref = new ActionReference();
+            ref.putEnumerated(charIDToTypeID('Lyr '), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+            var d = executeActionGet(ref), k = stringIDToTypeID('artboardEnabled');
+            return d.hasKey(k) && d.getBoolean(k);
+        } catch (e) { return false; }
+    }
+})();

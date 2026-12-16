@@ -1,0 +1,74 @@
+// genfill_test.psjs  (생성형 채우기 테스트 · 스크립트에서 포토샵 생성형 채우기가 되는지 확인용)
+// 사용법: 포토샵에서 variations/psd/YearEnd_CRM_Kakao_800x400.psd 를 연 상태에서
+//         파일 > 스크립트 > 찾아보기... 로 이 파일 실행
+// 하는 일:
+//  1) 글씨·쿠폰·뱃지·꾸밈·"배경 늘림" 레이어를 잠시 숨김 (배경 이미지만 보이게)
+//  2) 배경+제품 이미지 위쪽 빈 곳(+6px 겹치게)을 선택
+//  3) 프롬프트 없이 생성형 채우기 실행 → "배경+제품" 바로 위에 생성형 레이어가 생김
+//  4) 숨긴 레이어를 다시 보이게 함
+// 필요: 인터넷, Adobe 로그인, 생성형 크레딧 (1회 실행에 크레딧 사용)
+// 원본 파일은 저장하지 않아요. 결과가 마음에 들면 직접 저장하세요.
+const { app, core, action } = require("photoshop");
+
+function findByName(layers, name) {
+  for (const L of layers) {
+    if (L.name === name) return L;
+    if (L.layers) { const f = findByName(L.layers, name); if (f) return f; }
+  }
+  return null;
+}
+
+async function run() {
+  const doc = app.activeDocument;
+  if (!doc) throw new Error("PSD를 먼저 열어 주세요.");
+  const W = doc.width, H = doc.height;
+  const bgGroup = findByName(doc.layers, "배경");
+  const base = findByName(doc.layers, "배경+제품");
+  if (!bgGroup || !base) throw new Error('"배경" 그룹과 "배경+제품" 레이어를 찾지 못했어요.');
+
+  // 빈 곳 높이: 배경+제품 이미지의 윗변
+  const top = Math.max(0, Math.round(base.bounds.top));
+  if (top < 1) throw new Error("위쪽에 빈 곳이 없어요 (배경+제품이 맨 위까지 차 있음).");
+
+  // 배경 이미지만 보이게
+  const hidden = [];
+  for (const L of doc.layers) if (L !== bgGroup && L.visible && L.name !== "레이어 0" && L.name !== "Background") { L.visible = false; hidden.push(L); }
+  for (const L of bgGroup.layers) if (L !== base && L.visible) { L.visible = false; hidden.push(L); }
+  const strip = findByName(doc.layers, "배경 늘림");
+  if (strip && strip.visible) { strip.visible = false; hidden.push(strip); }
+
+  try {
+    doc.activeLayers.forEach(l => l.selected = false);
+    base.selected = true;
+    await action.batchPlay([{
+      _obj: "set",
+      _target: [{ _ref: "channel", _property: "selection" }],
+      to: { _obj: "rectangle",
+        top: { _unit: "pixelsUnit", _value: 0 }, left: { _unit: "pixelsUnit", _value: 0 },
+        bottom: { _unit: "pixelsUnit", _value: Math.min(H, top + 6) }, right: { _unit: "pixelsUnit", _value: W } }
+    }], {});
+    const r = await action.batchPlay([{
+      _obj: "syntheticFill",
+      _target: [{ _enum: "ordinal", _ref: "document", _value: "targetEnum" }],
+      documentID: doc.id,
+      layerID: base.id,
+      prompt: "",
+      serviceID: "clio",
+      serviceVersion: "clio3",
+      workflowType: { _enum: "genWorkflow", _value: "in_painting" },
+      serviceOptionsList: { clio: {
+        gi_PROMPT: "", gi_MODE: "ginp", gi_SEED: -1, gi_NUM_STEPS: -1, gi_GUIDANCE: 6,
+        gi_SIMILARITY: 0, gi_CROP: false, gi_DILATE: false, gi_CONTENT_PRESERVE: 0,
+        gi_ENABLE_PROMPT_FILTER: true, dualCrop: true } },
+      _options: { dialogOptions: "dontDisplay" }
+    }], {});
+    if (r && r[0] && r[0]._obj === "error") throw new Error("생성형 채우기 실패: " + (r[0].message || JSON.stringify(r[0])));
+    await action.batchPlay([{ _obj: "set", _target: [{ _ref: "channel", _property: "selection" }], to: { _enum: "ordinal", _value: "none" } }], {});
+  } finally {
+    for (const L of hidden) L.visible = true;
+  }
+}
+
+core.executeAsModal(run, { commandName: "생성형 채우기 테스트" })
+  .then(() => app.showAlert("생성형 채우기 테스트 완료. 위쪽 빈 곳이 자연스럽게 채워졌는지 확인해 주세요."))
+  .catch(e => app.showAlert("테스트 실패: " + (e && e.message ? e.message : e) + "\n이 문구를 그대로 전달해 주세요."));

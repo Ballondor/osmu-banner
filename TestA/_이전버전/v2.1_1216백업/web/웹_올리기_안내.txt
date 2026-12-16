@@ -1,0 +1,20 @@
+대시보드 웹에 올리기 (회사 PC, 노트북 둘 다 똑같이)
+
+[처음 한 번] 그 PC에 Node와 firebase 도구가 없을 때만
+  1) 시작 메뉴에서 "명령 프롬프트"를 열어요.
+  2) winget install OpenJS.NodeJS.LTS
+     (설치 창이 뜨면 [예]. 끝나면 명령 프롬프트 창을 닫았다가 새로 열어요.)
+  3) npm.cmd install -g firebase-tools
+  4) firebase.cmd login
+     (브라우저가 열리면 osmu-banner 프로젝트를 만든 구글 계정으로 로그인하고 허용해요.)
+
+[올릴 때마다]
+  1) 바뀐 대시보드를 이 폴더의 public\index.html 에 덮어써요.
+  2) 이 폴더의 웹_올리기.bat 을 더블클릭해요.
+     (명령으로 하려면: cd 이 폴더 → firebase.cmd deploy --only hosting)
+  3) "Deploy complete!" 가 보이면, 브라우저에서 https://osmu-banner.web.app 을 열고 Ctrl+F5.
+
+[이 폴더에 든 것]
+  firebase.json, .firebaserc  → 어느 Firebase 프로젝트(osmu-banner)에 올릴지 적힌 설정. 건드리지 않아요.
+  public\index.html           → 웹에 올라가는 대시보드 (TestA\b_dashboard.html 과 같은 파일)
+  웹_올리기.bat                → 올리기 버튼

@@ -1,0 +1,236 @@
+﻿# osmu_helper.ps1  (v2.0 · 배너 자동화 도우미)
+# 켜 두면 두 가지 길로 대시보드 작업을 받아 포토샵에 넘겨요.
+#   1) 웹 대시보드(https://osmu-banner.web.app)가 이 PC의 http://localhost:47615 로 직접 보냄  ← v2.0 새 기능
+#   2) 예전처럼 다운로드 폴더에 저장된 osmu_plan_*.txt / osmu_confirm_*.txt 를 지켜봄 (로컬 b_dashboard.html 용)
+# 진행 상황은 variations/osmu_status.js, 결과 목록은 variations/osmu_review_data.js 를 그대로 씀 (osmu_auto.jsx, resize_from_pc_v1.0.jsx 는 v1.0 그대로)
+# 이 파일은 TestA(대표 PSD가 있는 폴더)에 두고 osmu_helper_start.bat 로 켜요. 창을 닫으면 꺼져요.
+# 보안: 127.0.0.1(이 PC)에서만 받고, 허용한 대시보드 주소(Origin)와 Host 가 맞는 요청만 처리해요.
+param([int]$Port = 47615, [switch]$NoDownloads)
+$ErrorActionPreference = 'Continue'
+$here = $PSScriptRoot
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$VERSION = '2.0'
+
+$ALLOWED = @('https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com')
+if ($env:OSMU_EXTRA_ORIGIN) { $ALLOWED += ($env:OSMU_EXTRA_ORIGIN -split ',') }
+$HOSTS = @("localhost:$Port", "127.0.0.1:$Port")
+
+$home2 = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$dl = Join-Path $home2 'Downloads'
+try { $p = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path; if ($p -and (Test-Path $p)) { $dl = $p } } catch {}
+
+$ps = $null
+if (Test-Path 'C:\Program Files\Adobe') {
+  $ps = Get-ChildItem 'C:\Program Files\Adobe' -Directory -Filter 'Adobe Photoshop*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'Photoshop.exe' } |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if ($env:OSMU_PHOTOSHOP) { $ps = $env:OSMU_PHOTOSHOP }   # 시험용 (평소엔 비워 둠)
+$auto = Join-Path $here 'osmu_auto.jsx'
+$missing = @()
+foreach ($need in @('osmu_auto.jsx', 'resize_from_pc_v1.0.jsx')) { if (-not (Test-Path (Join-Path $here $need))) { $missing += $need } }
+
+$vdir = Join-Path $here 'variations'
+New-Item -ItemType Directory -Force -Path $vdir | Out-Null
+$jdir = Join-Path $here 'jobs'
+New-Item -ItemType Directory -Force -Path $jdir | Out-Null
+$hb = Join-Path $vdir 'osmu_helper.js'
+$status = Join-Path $vdir 'osmu_status.js'
+$review = Join-Path $vdir 'osmu_review_data.js'
+
+$script:queue = New-Object System.Collections.ArrayList
+$script:job = $null
+$script:lastNote = ''
+
+function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+function Say($m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
+function Beat {
+  $b = if ($script:job) { 'true' } else { 'false' }
+  try { [IO.File]::WriteAllText($hb, "window.OSMU_HELPER={""t"":$(Now-Ms),""busy"":$b,""v"":""$VERSION""};", $utf8) } catch {}
+}
+function Read-JsVar($path, $name) {
+  # window.NAME={...};  → {...} 문자열 (없거나 형식이 다르면 $null)
+  if (-not (Test-Path $path)) { return $null }
+  try { $t = [IO.File]::ReadAllText($path, $utf8) } catch { return $null }
+  $t = $t.TrimStart([char]0xFEFF).Trim()
+  $pre = "window.$name="
+  if (-not $t.StartsWith($pre)) { return $null }
+  $t = $t.Substring($pre.Length).Trim()
+  if ($t.EndsWith(';')) { $t = $t.Substring(0, $t.Length - 1) }
+  return $t
+}
+function Enqueue($path, $from) {
+  [void]$script:queue.Add($path)
+  Say ("받음 ({0}): {1}  · 대기 {2}개" -f $from, [IO.Path]::GetFileName($path), $script:queue.Count)
+}
+function Start-Next {
+  if ($script:job -or $script:queue.Count -eq 0) { return }
+  $f = $script:queue[0]; $script:queue.RemoveAt(0)
+  $name = [IO.Path]::GetFileName($f)
+  $mode = if ($name -like 'osmu_plan_*') { 1 } else { 2 }
+  $label = if ($mode -eq 1) { '1단계 미리보기' } else { '2단계 최종' }
+  $id = [string](Now-Ms)
+  if (-not $ps -or $missing.Count) {
+    $why = if (-not $ps) { '포토샵 실행 파일을 못 찾았어요 (C:\Program Files\Adobe\Adobe Photoshop ...).' } else { ($missing -join ', ') + ' 파일이 이 폴더에 없어요.' }
+    $j = '{"t":' + (Now-Ms) + ',"job":"' + $id + '","state":"error","mode":' + $mode + ',"file":"","started":"","ended":"","steps":[],"msgs":[' + (ConvertTo-Json $why -Compress) + ']}'
+    try { [IO.File]::WriteAllText($status, "window.OSMU_STATUS=$j;", $utf8) } catch {}
+    Say "  $label 실행 못 함: $why"
+    return
+  }
+  [IO.File]::WriteAllText((Join-Path $here 'osmu_job.txt'), "id=$id`r`nmode=$mode`r`nfile=$f`r`n", $utf8)
+  Say "$label 시작: $name"
+  $script:job = @{ id = $id; label = $label; deadline = (Get-Date).AddMinutes(30) }
+  Start-Process -FilePath $ps -ArgumentList ('"' + $auto + '"')
+}
+function Check-Job {
+  if (-not $script:job) { return }
+  $t = Read-JsVar $status 'OSMU_STATUS'
+  $mine = $t -and ($t -match ('"job":"' + $script:job.id + '"'))
+  if ($mine -and $t -match '"state":"done"') { Say ("{0} 끝. 대시보드에 결과가 떠요." -f $script:job.label); $script:job = $null }
+  elseif ($mine -and $t -match '"state":"error"') { Say ("{0} 끝났지만 문제가 있어요. 대시보드에서 확인해 주세요." -f $script:job.label); $script:job = $null }
+  elseif ((Get-Date) -gt $script:job.deadline) { Say '  30분이 지나도 안 끝나서 기다리기를 멈췄어요. 포토샵에 확인 창이 떠 있는지 봐 주세요.'; $script:job = $null }
+}
+
+# ---------- 작은 웹 서버 (127.0.0.1 전용) ----------
+function Send($stream, [int]$code, $ctype, [byte[]]$body, $origin, [switch]$Preflight) {
+  $reason = @{ 200 = 'OK'; 204 = 'No Content'; 400 = 'Bad Request'; 403 = 'Forbidden'; 404 = 'Not Found'; 405 = 'Method Not Allowed'; 413 = 'Payload Too Large'; 500 = 'Server Error' }[$code]
+  $h = "HTTP/1.1 $code $reason`r`nContent-Type: $ctype`r`nContent-Length: $($body.Length)`r`nCache-Control: no-store`r`nConnection: close`r`nVary: Origin`r`n"
+  if ($origin) {
+    $h += "Access-Control-Allow-Origin: $origin`r`n"
+    if ($Preflight) { $h += "Access-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nAccess-Control-Allow-Private-Network: true`r`nAccess-Control-Max-Age: 600`r`n" }
+  }
+  $hb2 = [Text.Encoding]::ASCII.GetBytes($h + "`r`n")
+  $stream.Write($hb2, 0, $hb2.Length)
+  if ($body.Length) { $stream.Write($body, 0, $body.Length) }
+  $stream.Flush()
+}
+function SendJson($stream, [int]$code, [string]$json, $origin) { Send $stream $code 'application/json; charset=utf-8' ($utf8.GetBytes($json)) $origin }
+function Read-Request($client) {
+  $client.ReceiveTimeout = 1500
+  $s = $client.GetStream()
+  $buf = New-Object byte[] 65536
+  $ms = New-Object IO.MemoryStream
+  $hdrEnd = -1
+  while ($hdrEnd -lt 0) {
+    $n = $s.Read($buf, 0, $buf.Length); if ($n -le 0) { return $null }
+    $ms.Write($buf, 0, $n)
+    $all = $ms.ToArray()
+    for ($i = [Math]::Max(0, $all.Length - $n - 3); $i -le $all.Length - 4; $i++) {
+      if ($all[$i] -eq 13 -and $all[$i + 1] -eq 10 -and $all[$i + 2] -eq 13 -and $all[$i + 3] -eq 10) { $hdrEnd = $i; break }
+    }
+    if ($ms.Length -gt 65536 -and $hdrEnd -lt 0) { return $null }
+  }
+  $all = $ms.ToArray()
+  $head = [Text.Encoding]::ASCII.GetString($all, 0, $hdrEnd)
+  $lines = $head -split "`r`n"
+  $parts = $lines[0] -split ' '
+  $req = @{ method = $parts[0]; target = $parts[1]; headers = @{}; body = $null; stream = $s }
+  for ($i = 1; $i -lt $lines.Length; $i++) { $k = $lines[$i].IndexOf(':'); if ($k -gt 0) { $req.headers[$lines[$i].Substring(0, $k).Trim().ToLower()] = $lines[$i].Substring($k + 1).Trim() } }
+  $len = 0; if ($req.headers['content-length']) { $len = [int]$req.headers['content-length'] }
+  if ($len -gt 2MB) { $req.tooBig = $true; return $req }
+  $have = $all.Length - ($hdrEnd + 4)
+  $body = New-Object IO.MemoryStream
+  if ($have -gt 0) { $body.Write($all, $hdrEnd + 4, $have) }
+  while ($body.Length -lt $len) { $n = $s.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $body.Write($buf, 0, $n) }
+  $req.body = $utf8.GetString($body.ToArray())
+  return $req
+}
+function Review-Files {
+  $t = Read-JsVar $review 'OSMU_REVIEW'; if (-not $t) { return @() }
+  try { $o = $t | ConvertFrom-Json } catch { return @() }
+  return @($o.files)
+}
+function Path-ForUrl($u) {
+  if ($u -match '^variations/(preview|export)/[^/\\]+$') { return (Join-Path $here ([Uri]::UnescapeDataString($u) -replace '/', [IO.Path]::DirectorySeparatorChar)) }
+  if ($u -match '^file:///') { return [Uri]::UnescapeDataString($u.Substring(8)) }
+  return $null
+}
+function Handle($req) {
+  $s = $req.stream
+  $origin = $req.headers['origin']; $okOrigin = $origin -and ($ALLOWED -contains $origin)
+  $hostOk = $HOSTS -contains $req.headers['host']
+  $path = $req.target; $query = ''
+  $q = $path.IndexOf('?'); if ($q -ge 0) { $query = $path.Substring($q + 1); $path = $path.Substring(0, $q) }
+  if (-not $hostOk) { SendJson $s 403 '{"ok":false,"why":"host"}' $null; return }
+  if ($req.method -eq 'OPTIONS') {
+    if ($okOrigin) { Send $s 204 'text/plain' (New-Object byte[] 0) $origin -Preflight } else { SendJson $s 403 '{"ok":false,"why":"origin"}' $null }
+    return
+  }
+  if ($path -eq '/ping') { SendJson $s 200 ('{"ok":true,"app":"osmu-helper","v":"' + $VERSION + '","originOk":' + ([string][bool]$okOrigin).ToLower() + '}') $(if ($okOrigin) { $origin } else { $null }); return }
+  if (-not $okOrigin) { SendJson $s 403 '{"ok":false,"why":"origin"}' $null; Say "  허용하지 않은 곳에서 온 요청을 막았어요: $origin"; return }
+  if ($req.tooBig) { SendJson $s 413 '{"ok":false,"why":"too big"}' $origin; return }
+
+  if ($req.method -eq 'GET' -and $path -eq '/status') {
+    $st = Read-JsVar $status 'OSMU_STATUS'; if (-not $st) { $st = 'null' }
+    $busy = if ($script:job) { 'true' } else { 'false' }
+    $psOk = if ($ps) { 'true' } else { 'false' }
+    $json = '{"ok":true,"v":"' + $VERSION + '","t":' + (Now-Ms) + ',"busy":' + $busy + ',"queue":' + $script:queue.Count + ',"photoshop":' + $psOk + ',"folder":' + (ConvertTo-Json ([string]$here) -Compress) + ',"status":' + $st + '}'
+    SendJson $s 200 $json $origin; return
+  }
+  if ($req.method -eq 'GET' -and $path -eq '/review') {
+    $t = Read-JsVar $review 'OSMU_REVIEW'; if (-not $t) { $t = 'null' }
+    SendJson $s 200 ('{"ok":true,"review":' + $t + '}') $origin; return
+  }
+  if ($req.method -eq 'GET' -and $path -eq '/file') {
+    $u = $null
+    foreach ($kv in ($query -split '&')) { if ($kv.StartsWith('u=')) { $u = [Uri]::UnescapeDataString($kv.Substring(2).Replace('+', ' ')) } }
+    $listed = $false; foreach ($f in (Review-Files)) { if ($f.url -eq $u) { $listed = $true; break } }
+    $fp = if ($listed) { Path-ForUrl $u } else { $null }
+    if (-not $fp -or -not (Test-Path -LiteralPath $fp) -or ($fp -notmatch '\.(jpe?g|png)$')) { SendJson $s 404 '{"ok":false,"why":"not listed"}' $origin; return }
+    $ct = if ($fp -match '\.png$') { 'image/png' } else { 'image/jpeg' }
+    Send $s 200 $ct ([IO.File]::ReadAllBytes($fp)) $origin; return
+  }
+  if ($req.method -eq 'POST' -and $path -eq '/job') {
+    try { $o = $req.body | ConvertFrom-Json } catch { $o = $null }
+    if (-not $o -or -not ($o.name -match '^osmu_(plan|confirm)_[A-Za-z0-9_-]+\.txt$') -or -not $o.text) { SendJson $s 400 '{"ok":false,"why":"bad job"}' $origin; return }
+    $fp = Join-Path $jdir $o.name
+    [IO.File]::WriteAllText($fp, [string]$o.text, $utf8)
+    Enqueue $fp '웹 대시보드'
+    SendJson $s 200 ('{"ok":true,"queued":' + $script:queue.Count + ',"busy":' + $(if ($script:job) { 'true' } else { 'false' }) + ',"photoshop":' + $(if ($ps) { 'true' } else { 'false' }) + '}') $origin
+    return
+  }
+  SendJson $s 404 '{"ok":false,"why":"no such path"}' $origin
+}
+
+$listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+try { $listener.Start() } catch { Write-Host "포트 $Port 를 열 수 없어요. 도우미가 이미 켜져 있는지 확인해 주세요. ($_)"; Read-Host '엔터를 누르면 닫혀요'; exit 1 }
+
+$seen = @{}
+if (-not $NoDownloads -and (Test-Path $dl)) {
+  Get-ChildItem $dl -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^osmu_(plan|confirm)_.*\.txt$' } |
+    ForEach-Object { $seen[$_.FullName + '|' + $_.LastWriteTimeUtc.Ticks] = 1 }
+}
+
+Write-Host ''
+Write-Host "배너 자동화 도우미 v$VERSION 가 켜졌어요. 이 창은 열어 두세요. (닫으면 꺼져요)"
+Write-Host "  웹 대시보드  : https://osmu-banner.web.app  (이 PC에서 열기)"
+Write-Host "  연결 주소    : http://localhost:$Port  (이 PC 안에서만)"
+Write-Host "  다운로드 폴더: $dl  (로컬 b_dashboard.html 용, 예전처럼 지켜봐요)"
+Write-Host "  대표 PSD 폴더: $here"
+if ($ps) { Write-Host "  포토샵       : $ps" } else { Write-Host '  포토샵       : 못 찾았어요 (C:\Program Files\Adobe\Adobe Photoshop ...). 작업을 받으면 오류로 알려 줘요.' }
+if ($missing.Count) { Write-Host ('  빠진 파일    : ' + ($missing -join ', ')) }
+Write-Host ''
+
+$lastBeat = [DateTime]::MinValue; $lastScan = [DateTime]::MinValue
+while ($true) {
+  try {
+    if ($listener.Pending()) {
+      $c = $listener.AcceptTcpClient()
+      try { $r = Read-Request $c; if ($r) { Handle $r } } catch { try { SendJson $c.GetStream() 500 '{"ok":false,"why":"error"}' $null } catch {} ; Say "  요청 처리 중 오류: $_" } finally { $c.Close() }
+      continue
+    }
+    $now = Get-Date
+    if (($now - $lastScan).TotalSeconds -ge 2) {
+      $lastScan = $now
+      if (-not $NoDownloads -and (Test-Path $dl)) {
+        Get-ChildItem $dl -File -ErrorAction SilentlyContinue |
+          Where-Object { $_.Name -match '^osmu_(plan|confirm)_.*\.txt$' -and -not $seen.ContainsKey($_.FullName + '|' + $_.LastWriteTimeUtc.Ticks) } |
+          Sort-Object LastWriteTimeUtc | ForEach-Object { $seen[$_.FullName + '|' + $_.LastWriteTimeUtc.Ticks] = 1; Start-Sleep -Milliseconds 700; Enqueue $_.FullName '다운로드 폴더' }
+      }
+      Check-Job
+      Start-Next
+    }
+    if (($now - $lastBeat).TotalSeconds -ge 2) { $lastBeat = $now; Beat }
+    Start-Sleep -Milliseconds 40
+  } catch { Say "  오류: $_"; Start-Sleep -Milliseconds 500 }
+}

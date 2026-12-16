@@ -1,0 +1,3 @@
+id=1797382394418
+mode=2
+file=C:\Users\User\Documents\Claude\Projects_2\TestA\jobs\osmu_confirm_YearEnd2026.txt
