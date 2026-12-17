@@ -382,10 +382,12 @@ const md=ms=>{const d=new Date(ms);return `${d.getMonth()+1}/${d.getDate()} ${St
 /* ---------- 불러온 결과 (저장 안 함, 다시 불러옴) ---------- */
 const RT={};const rt=()=>RT[P().id]||(RT[P().id]={pv:{},fin:{},src:{},at:'',n:0});
 /* 최종본(export)은 미리보기보다 새것일 때만 '완료'로 봄. 미리보기가 더 새것이면 그 미리보기를 다시 확인할 대상으로 */
-const finNow=(p,c)=>{const r=rt(),f=r.fin[c.id];if(!f)return null;
+/* v2.6.1: 결과는 그 기획전 것만 봄 (예전엔 다른 기획전도 지금 고른 기획전 결과로 계산해서 왼쪽 OK 숫자가 틀렸음) */
+const NORT={pv:{},fin:{},src:{},at:'',n:0},rtOf=p=>p===P()?rt():RT[p.id]||NORT;
+const finNow=(p,c)=>{const r=rtOf(p),f=r.fin[c.id];if(!f)return null;
   if(c.rep){const s=r.src[K(c)];return s&&s.ms>f.ms?null:f}
   const rp=repOf(p,c),v=rp&&r.pv[c.id]&&r.pv[c.id][K(rp)];return v&&v.ms>f.ms?null:f};
-function status(p,c){const r=rt(),f=finNow(p,c);
+function status(p,c){const r=rtOf(p),f=finNow(p,c);
   if(c.rep)return f?'done':(r.src[K(c)]||c.img)?'src':'repwait';
   const rp=repOf(p,c),has=rp&&r.pv[c.id]&&r.pv[c.id][K(rp)];
   /* 대표를 바꿔 새 미리보기를 기다리는 중이면, 예전 대표로 만든 최종본이 있어도 "만드는 중"으로 보여 줌 */
@@ -400,7 +402,9 @@ const STC={repwait:'wait',wait:'wait',gen:'wait',pv:'done',ok:'ok',fix:'check',d
 const PEND={},NOTE={};
 
 /* ---------- 화면 ---------- */
-function tabs(){$('tabs').innerHTML=S.promos.map(p=>{const v=valid(p).filter(c=>!c.rep),ok=v.filter(c=>['ok','done'].includes(status(p,c))).length;
+function tabs(){$('tabs').innerHTML=S.promos.map(p=>{const v=valid(p).filter(c=>!c.rep);
+  /* 아직 결과를 안 불러온 기획전은 OK 누른 기록만으로 셈 */
+  const ok=p===P()||RT[p.id]?v.filter(c=>['ok','done'].includes(status(p,c))).length:v.filter(c=>{const r=repOf(p,c);return c.dec&&c.dec.s==='ok'&&r&&c.dec.from===K(r)}).length;
   return `<button class="tab ${p.id===S.sel?'on':''}" data-id="${esc(p.id)}">${esc(p.name||'이름 없음')}<span>OK ${ok}/${v.length}</span></button>`}).join('')+'<button class="tab pri" data-new="1">+ 새 기획전 시작<span style="color:inherit">처음부터 진행</span></button>'}
 function stages(p){const v=valid(p),R=reps(p),kids=v.filter(c=>!c.rep),st=kids.map(c=>status(p,c)),r=rt();
   const nameOk=/^[A-Za-z0-9_-]+$/.test(p.name.trim()),ro=repOutOn(p);
