@@ -203,7 +203,7 @@ app.bringToFront();
     try {
         var root = ensure(BASE + '/variations'), psdDir, expDir, repDir;
         if (PREVIEW) { expDir = repDir = ensure(root + '/preview'); try { exportSource(expDir); } catch (e) { R.info.push('대표 원본 미리보기를 못 만들었어요: ' + e); } }
-        else { psdDir = ensure(root + '/psd'); expDir = ensure(root + '/export'); repDir = root; }
+        else { psdDir = ensure(ensure(root + '/psd') + '/' + prefix); expDir = ensure(ensure(root + '/export') + '/' + prefix); repDir = root; }   // 최종 파일은 기획전별 폴더에
         for (var s = 0; s < sizes.length; s++) {
             var S = sizes[s];
             try { outs.push(makeSize(S)); }
@@ -589,11 +589,12 @@ app.bringToFront();
             var ex = new Folder(pv.parent + '/export'), sets = [[pv, 'pv'], [ex, 'final']];
             for (var si = 0; si < sets.length; si++) {
                 var F0 = sets[si][0]; if (!F0.exists) continue;
-                var fs = F0.getFiles(function (f) { return f instanceof File && /\.(jpe?g|png)$/i.test(f.name); });
+                var fs = imgsIn(F0, si == 1);   // export 는 기획전별 하위 폴더까지
                 for (var i = 0; i < fs.length; i++) {
                     var nmx = decodeURI(fs[i].name), url = di == 0 && si == 0 ? fs[i].name : fileUrl(fs[i]);
                     // 대시보드(PSD 폴더의 b_dashboard.html)가 바로 읽을 수 있게 PSD 폴더 기준 주소도 기록
-                    var durl = di == 0 ? 'variations/' + (si == 0 ? 'preview/' : 'export/') + fs[i].name : fileUrl(fs[i]);
+                    var sub = String(fs[i].parent.fsName) != String(F0.fsName) ? fs[i].parent.name + '/' : '';
+                    var durl = di == 0 ? 'variations/' + (si == 0 ? 'preview/' : 'export/') + sub + fs[i].name : fileUrl(fs[i]);
                     dfiles.push('{"name":' + jstr(nmx) + ',"kind":"' + sets[si][1] + '","url":' + jstr(durl) + ',"ms":' + fs[i].modified.getTime() + '}');
                     dabs.push('{"name":' + jstr(nmx) + ',"kind":"' + sets[si][1] + '","url":' + jstr(fileUrl(fs[i])) + ',"ms":' + fs[i].modified.getTime() + '}');
                     var sm = nmx.match(/^(.+)__src_(\d+)x(\d+)\.jpe?g$/i);
@@ -639,6 +640,14 @@ app.bringToFront();
             dj2.close();
         }
         return dash;
+    }
+    function imgsIn(F, deep) {
+        var a = F.getFiles(), o = [];
+        for (var i = 0; i < a.length; i++) {
+            if (a[i] instanceof Folder) { if (deep) o = o.concat(imgsIn(a[i], false)); }
+            else if (/\.(jpe?g|png)$/i.test(a[i].name)) o.push(a[i]);
+        }
+        return o;
     }
     function fileUrl(f) { return 'file:///' + encodeURI(String(f.fsName).replace(/\\/g, '/')).replace(/#/g, '%23'); }
     function stamp(dt) { function z(n) { return (n < 10 ? '0' : '') + n; } return (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + z(dt.getHours()) + ':' + z(dt.getMinutes()); }

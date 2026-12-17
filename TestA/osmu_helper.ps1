@@ -1,4 +1,5 @@
-﻿# osmu_helper.ps1  (v2.4 · 배너 자동화 도우미)
+﻿# osmu_helper.ps1  (v2.5 · 배너 자동화 도우미)
+# v2.5: 최종 JPG·PSD를 기획전별 폴더(variations\export\<기획전>, variations\psd\<기획전>)에서 찾고 열기
 # v2.4: 포토샵 자동화 연결(COM)로 실행해서 "스크립트를 실행하려고 합니다" 창이 뜨지 않음 (포토샵 경고 설정은 바꾸지 않음)
 # v2.3: 대표 PSD를 기획전마다 master\<기획전 이름> 폴더에 따로 보관 (/psds?promo=, 대시보드에서 PSD 넣기 /psd, 폴더 열기)
 # v2.2: -Quiet (창 없이 실행, 이미 켜져 있으면 조용히 끝남, 기록은 variations\osmu_helper_log.txt), 웹에서 끄기(/quit)
@@ -13,7 +14,7 @@ param([int]$Port = 47615, [switch]$NoDownloads, [switch]$Quiet, [string]$RunJob)
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$VERSION = '2.4'
+$VERSION = '2.5'
 
 $ALLOWED = @('https://osmu-banner.web.app', 'https://osmu-banner.firebaseapp.com')
 if ($env:OSMU_EXTRA_ORIGIN) { $ALLOWED += ($env:OSMU_EXTRA_ORIGIN -split ',') }
@@ -198,7 +199,7 @@ function Review-Files {
   return @($o.files)
 }
 function Path-ForUrl($u) {
-  if ($u -match '^variations/(preview|export)/[^/\\]+$') { return (Join-Path $here ([Uri]::UnescapeDataString($u) -replace '/', [IO.Path]::DirectorySeparatorChar)) }
+  if ($u -match '^variations/(preview|export|export/[^/\\]+)/[^/\\]+$') { return (Join-Path $here ([Uri]::UnescapeDataString($u) -replace '/', [IO.Path]::DirectorySeparatorChar)) }
   if ($u -match '^file:///') { return [Uri]::UnescapeDataString($u.Substring(8)) }
   return $null
 }
@@ -324,6 +325,10 @@ function Handle($req) {
     if ($what -eq 'promo') {
       $pd = Promo-Dir $o.promo
       if ($pd) { New-Item -ItemType Directory -Force -Path $pd | Out-Null; $map.promo = $pd }
+    }
+    if (($what -eq 'export' -or $what -eq 'psd') -and [string]$o.promo -match '^[A-Za-z0-9_-]+\z') {
+      # 그 기획전 결과 폴더가 있으면 거기로, 없으면 전체 폴더로
+      $rd = Join-Path $map[$what] $o.promo; if (Test-Path -LiteralPath $rd) { $map[$what] = $rd }
     }
     if (-not $map.ContainsKey($what)) { SendJson $s 400 '{"ok":false,"why":"bad folder"}' $origin; return }
     $fp = $map[$what]
