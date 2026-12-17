@@ -206,12 +206,13 @@ button.pri2{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,
 .shell.folded .sbhead{flex-direction:column}.shell.folded .fold{transform:rotate(180deg)}
 .shell.folded .side .st{justify-content:center;padding:8px}.shell.folded .side .conn{display:none}
 .stage{flex:1;min-width:0;padding:24px max(3vw,20px) 40px;display:flex;flex-direction:column;gap:18px}
-.shead{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end;max-width:1240px;width:100%}
+.shead{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end}
 .stit{flex:1 1 420px}.stit .eyebrow{margin:0 0 4px}.stit h1{font-size:clamp(22px,2.6vw,30px);margin:0 0 6px}
 .stit .sub a{color:var(--acc);font-weight:700}
 .snav{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.snav .row{margin-top:0}
 #nextstep.go{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#1d0e05)}
-.pane{width:100%;max-width:1240px}.pane.narrow{max-width:900px}.pane[hidden]{display:none!important}
+/* 위쪽 제목 줄·내용·아래 관리 칸을 같은 너비로: 보통 900px, 검수·결과 단계(넓은 화면)는 1240px */
+.stage>*{width:100%;max-width:900px}.stage.wide>*{max-width:1240px}.pane[hidden]{display:none!important}
 .rev{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
 @media(max-width:1100px){.rev{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:900px){.shell{flex-direction:column}.side{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line)}
@@ -431,6 +432,7 @@ function head(){const p=P(),g0=stages(p),M=[[0,1],[2],[3],[4],[5],[6]],g={d:M.ma
   $('prevstep').disabled=v===1;const nx=$('nextstep');nx.hidden=v===6;nx.classList.toggle('go',!!g.d[vi]);
   nx.textContent=v<6?(g.d[vi]?`다음 단계로 → ${ST_T[v]}`:`다음 단계로 → (${g.sub[vi]})`):'';
   document.querySelectorAll('.pane[data-step]').forEach(el=>{el.hidden=+el.dataset.step!==v});
+  document.querySelector('.stage').classList.toggle('wide',!document.querySelector(`.pane[data-step="${v}"]`).classList.contains('narrow'));
   if(location.hash!=='#step-'+v)history.replaceState(null,'','#step-'+v)}
 const ST_T=['기획전·사이즈','대표 PSD 넣기','1단계 미리보기','검수 (OK)','2단계 최종','결과 받기'];
 const ST_H=['기획전 이름과 사이즈를 정해 주세요','대표 PSD를 넣어 주세요','1단계 미리보기를 만들어 주세요','미리보기를 보고 OK를 눌러 주세요','2단계 최종 파일을 만들어 주세요','결과 파일을 받아 가세요'];
