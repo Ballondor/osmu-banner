@@ -1,4 +1,5 @@
-﻿// osmu_auto.jsx  (v1.2 · 도우미 전용, 직접 실행하지 않아도 돼요)
+﻿// osmu_auto.jsx  (v1.3 · 도우미 전용, 직접 실행하지 않아도 돼요)
+// v1.3: "#src 가로x세로" 줄 = 만들 배너가 없는 대표. 1단계에서 그 대표 원본 미리보기 JPG만 만들어 검수 화면에 보여 줌
 // v1.2: 대표 PSD를 master/<기획전 이름> 폴더에서만 찾음 (기획전 이름 = 대시보드 파일의 #prefix 줄)
 // v1.1: 대표마다 report.txt 가 덮어써지던 것을, 이번 실행의 대표 전부를 한 파일에 모아 씀
 // osmu_helper.ps1 이 다운로드 폴더에서 대시보드 파일(작업 계획 / OK 목록)을 보면 이 스크립트를 포토샵에 보내요.
@@ -54,15 +55,16 @@
         writeSt();
 
         // 2) 파일에 나온 대표 사이즈 (나온 순서대로)
-        var lines = readText(jf).split(/\r?\n/), reps = [], seenR = {}, cnt = {}, promo = '';
+        var lines = readText(jf).split(/\r?\n/), reps = [], seenR = {}, cnt = {}, promo = '', srcOnly = [];
         for (var k = 0; k < lines.length; k++) {
             var pm = lines[k].match(/^#prefix\s+([A-Za-z0-9_-]+)\s*$/); if (pm) { promo = pm[1]; continue; }
+            var so = lines[k].match(/^#src\s+(\d+)x(\d+)\s*$/); if (so) { if (st.mode == 1) srcOnly.push({ w: +so[1], h: +so[2], key: so[1] + 'x' + so[2] }); continue; }
             var mm = lines[k].match(/@(\d+)x(\d+)\s*$/); if (!mm || /^\s*#/.test(lines[k])) continue;
             var key = mm[1] + 'x' + mm[2];
             if (!seenR[key]) { seenR[key] = 1; reps.push({ w: +mm[1], h: +mm[2], key: key }); cnt[key] = 0; }
             cnt[key]++;
         }
-        if (!reps.length) { st.msgs.push('파일에 만들 배너가 없어요.'); finish('error'); return; }
+        if (!reps.length && !srcOnly.length) { st.msgs.push('파일에 만들 배너가 없어요.'); finish('error'); return; }
 
         // 기획전 폴더의 PSD 크기 목록
         if (!promo) { st.msgs.push('대시보드 파일에 기획전 이름(#prefix)이 없어요.'); finish('error'); return; }
@@ -79,6 +81,32 @@
             st.steps.push({ rep: reps[r].key, psd: pick ? decodeURI(pick.name) : '', state: pick ? 'wait' : 'nopsd', lines: cnt[reps[r].key], msgs: c.length > 1 ? ['크기가 같은 PSD가 ' + c.length + '개라서 가장 최근에 저장한 ' + decodeURI(pick.name) + '을 썼어요.'] : (pick ? [] : [where + '에 ' + reps[r].key + ' 크기 PSD가 없어요.']) });
         }
         writeSt();
+
+        // 2-1) 만들 배너가 없는 대표: 원본 미리보기 JPG만 (다른 대표보다 먼저 → 마지막 대표가 검수 목록을 다시 만들 때 같이 들어감)
+        if (srcOnly.length) {
+            app.displayDialogs = DialogModes.NO;
+            var pv = new Folder(vdir + '/preview'); if (!pv.exists) pv.create();
+            for (var so2 = 0; so2 < srcOnly.length; so2++) {
+                var sr = srcOnly[so2], sc = bySize[sr.key] || [], sp2 = null;
+                for (var sj = 0; sj < sc.length; sj++) if (!sp2 || sc[sj].modified > sp2.modified) sp2 = sc[sj];
+                if (!sp2) { st.msgs.push(where + '에 ' + sr.key + ' 크기 PSD가 없어서 그 대표 원본 미리보기는 못 만들었어요.'); continue; }
+                var sd = null, sop = false, tmp = null;
+                for (var d0 = 0; d0 < app.documents.length; d0++) { try { if (app.documents[d0].fullName.fsName == sp2.fsName) sd = app.documents[d0]; } catch (e) {} }
+                try {
+                    if (!sd) { sd = app.open(sp2); sop = true; }
+                    app.activeDocument = sd;
+                    tmp = sd.duplicate(promo + '_src_tmp', true); app.activeDocument = tmp;
+                    if (tmp.mode != DocumentMode.RGB) tmp.changeMode(ChangeMode.RGB);
+                    if (tmp.bitsPerChannel != BitsPerChannelType.EIGHT) tmp.bitsPerChannel = BitsPerChannelType.EIGHT;
+                    var jo = new ExportOptionsSaveForWeb(); jo.format = SaveDocumentType.JPEG; jo.quality = 60; jo.optimized = true;
+                    tmp.exportDocument(new File(pv + '/' + promo + '__src_' + sr.key + '.jpg'), ExportType.SAVEFORWEB, jo);
+                    st.msgs.push(sr.key + ' 대표는 만들 배너가 없어서 원본 미리보기만 만들었어요 (' + decodeURI(sp2.name) + ').');
+                } catch (e) { st.msgs.push(sr.key + ' 대표 원본 미리보기를 못 만들었어요: ' + e); }
+                if (tmp) { try { tmp.close(SaveOptions.DONOTSAVECHANGES); } catch (e) {} }
+                if (sop && sd) { try { sd.close(SaveOptions.DONOTSAVECHANGES); } catch (e) {} }
+                writeSt();
+            }
+        }
 
         // 3) 대표마다 실행
         var main = new File(here + '/resize_from_pc_v1.0.jsx');

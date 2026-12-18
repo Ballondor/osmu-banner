@@ -222,7 +222,7 @@ button.pri2{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,
 </head><body>
 <div class="shell" id="shell">
 <aside class="side" id="side" aria-label="기획전과 진행 순서">
-  <div class="sbhead"><span class="logo">▣</span><span class="lbl"><b>배너 사이즈 자동 만들기</b><span class="ver">v2.6.2</span></span><button type="button" class="fold" id="fold" aria-label="왼쪽 목록 접기" aria-expanded="true">‹</button></div>
+  <div class="sbhead"><span class="logo">▣</span><span class="lbl"><b>배너 사이즈 자동 만들기</b><span class="ver">v2.6.3</span></span><button type="button" class="fold" id="fold" aria-label="왼쪽 목록 접기" aria-expanded="true">‹</button></div>
   <div class="lbl sbsec"><span class="k">기획전</span><div class="tabs" id="tabs"></div></div>
   <div class="lbl sbsec"><div class="mrow"><b style="font-size:13px">진행</b><span class="sm" id="progtx"></span></div><div class="bar"><i id="prog"></i></div></div>
   <nav class="pipe" id="pipe" aria-label="진행 순서"></nav>
@@ -511,7 +511,7 @@ function renderPsd(){const p=P(),R=reps(p);let h;
   else{const used=new Set();
     h=R.map(r=>{const f=psdFor(r),m=psdMany(r);if(f)PSDS.forEach(x=>{if(x.w===f.w&&x.h===f.h)used.add(x.name)});
       return `<div class="psdrow ${f?'ok':'no'}"><b>${esc(r.id)} <span class="mono sm" style="display:inline">${r.w} × ${r.h} px</span></b><span class="pill ${f?'s-ok':'s-check'}">${f?'찾음':'아직 없음'}</span>
-        <span class="sm">${f?`${esc(f.name)} · ${md(f.ms)} 저장 · ${f.mb}MB${m>1?` · 같은 크기 PSD ${m}개 중 가장 최근 것`:''}`:`이 크기(${r.w}×${r.h})로 저장한 PSD를 넣어 주세요.${need(p,r).length?'':' (이 대표는 만들 배너가 없어서 1단계에는 없어도 돼요. 2단계에서 대표도 저장하려면 필요해요.)'}`}</span></div>`}).join('');
+        <span class="sm">${f?`${esc(f.name)} · ${md(f.ms)} 저장 · ${f.mb}MB${m>1?` · 같은 크기 PSD ${m}개 중 가장 최근 것`:''}`:`이 크기(${r.w}×${r.h})로 저장한 PSD를 넣어 주세요.${need(p,r).length?'':' (이 대표는 만들 배너가 없어도, 넣어 두면 1단계에서 원본 미리보기를 만들어 검수에 보여 줘요. 2단계에서 대표도 저장하려면 필요해요.)'}`}</span></div>`}).join('');
     const other=PSDS.filter(x=>!used.has(x.name));
     if(other.length)h+=`<p class="sm" style="margin-top:10px">이 기획전 폴더에 있지만 대표 크기와 안 맞는 PSD: ${other.map(x=>`${esc(x.name)} (${x.w}×${x.h})`).join(', ')}. 크기가 1px만 달라도 못 찾아요.</p>`;
     if(!PSDS.length)h+='<p class="sm" style="margin-top:10px">이 기획전에는 아직 넣은 PSD가 없어요.</p>'}
@@ -610,7 +610,9 @@ $('plan').onclick=async()=>{const p=P();delete p.fresh;if(!/^[A-Za-z0-9_-]+$/.te
   if(!lines.length){say('m4','대표로 만들 배너가 없어요. 대표 말고 다른 사이즈도 있는지 확인해 주세요.',1);return}
   const miss=R.filter(r=>need(p,r).length&&PSDS&&!psdFor(r));
   if(miss.length){say('m4',`${miss.map(r=>`${r.id} ${r.w}×${r.h}`).join(', ')} 대표 PSD가 이 기획전에 없어요. 왼쪽 대표 PSD 칸을 확인해 주세요.`,1);return}
-  const txt=`#prefix ${prefix(p)}\n# ${now()} 대시보드 작업 계획 (채널 가로x세로 @대표가로x대표세로)\n`+lines.join('\n')+'\n',fn=`osmu_plan_${prefix(p)}.txt`;
+  /* v2.6.3: 만들 배너가 없는 대표도 원본 미리보기를 만들어 검수에 보이게 (#src 줄 → osmu_auto v1.3) */
+  const solo=R.filter(r=>!need(p,r).length&&(!PSDS||psdFor(r))).map(r=>`#src ${K(r)}\n`).join('');
+  const txt=`#prefix ${prefix(p)}\n# ${now()} 대시보드 작업 계획 (채널 가로x세로 @대표가로x대표세로)\n`+solo+lines.join('\n')+'\n',fn=`osmu_plan_${prefix(p)}.txt`;
   const ok=await saveFile(fn,txt);await copy(lines.join('\n'));
   const who=R.filter(r=>need(p,r).length).map(r=>`${r.id}(${need(p,r).length}종)`).join(', ');
   say('m4',ok?`${fn}을 ${SENT?'PC 도우미에 보냈어요':'저장했어요'}. ${helperOn()?'도우미가 곧 포토샵에서 '+who+' 대표 순서로 1단계를 돌려요.':'도우미가 꺼져 있어요. TestA의 osmu_helper_start.bat를 켜면 바로 돌아가요. (또는 '+who+' 대표 PSD에서 스크립트를 직접 실행)'}`:'파일 저장이 막혔어요. 오른쪽 목록을 복사해 스크립트에 붙여 넣어 주세요.',!ok)};
